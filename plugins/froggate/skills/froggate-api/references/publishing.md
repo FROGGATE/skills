@@ -1,8 +1,17 @@
 # Publishing a frontend app to FROGGATE (Settings → Aplikace)
 
-Frontend apps built against `fgs_public_…` or `fgs_login_…` are usually hosted directly inside FROGGATE — no own hosting needed. The user goes to **Settings → Aplikace**, creates an app, uploads a ZIP, activates a version, and FROGGATE serves it as static HTML/JS/CSS from a managed URL.
+Frontend apps built against `fgs_public_…` or `fgs_login_…` are usually hosted directly inside FROGGATE — no own hosting needed. The user creates an app in **Settings → Aplikace**; a version of it is a ZIP, and FROGGATE serves the active version as static HTML/JS/CSS from a managed URL. You can upload each new version yourself through the MCP server (below); the user activates it.
 
 Mention this whenever the user is about to ship a frontend you helped build.
+
+## Deploying a new version through MCP
+
+1. **The app must exist.** Only the user creates one (**Settings → Aplikace** → **Přidat novou aplikaci**). `get_published_apps` lists the company's apps; find the one the user means by its name and address, and ask when more than one could fit or none does. Keep its `appId` and `slug` in the project (e.g. next to the build config) so later deploys do not have to choose again.
+2. **Build the ZIP** (layout and build step below).
+3. **Upload it with `create_file_upload`** and run the shell command it returns — the file goes over plain HTTP, never through the conversation. This needs a tool that can run shell commands; without one, hand the ZIP to the user to upload in **Settings → Aplikace**.
+4. **Call `upload_published_app_version`** with the app's `appId` and `slug` and the `uploadId`, plus a short `note` saying what changed. It never goes live — not even the first version of an app.
+5. **Relay the answer:** every warning first (it compares the new version with the active one and fires when they differ a lot — size, files, page title, the sections the content comes from), then the preview link, and that the user activates the version in FROGGATE (the answer has a link that opens the app's versions). Never tell the user the site is updated before they activate it.
+6. **To say what is live, or to check an earlier deploy,** call `get_published_app_versions`: it lists the app's versions with the active one, when and how each was uploaded, its note and warnings, and the previews still open. Go by it, not by what an earlier answer said — the user may have activated or uploaded something since.
 
 ## The ZIP layout
 
@@ -22,7 +31,8 @@ Reliable pattern: build the ZIP to a temp path *outside* `dist/`, then move it i
 
 ```js
 // post-build script — bundler-agnostic, adapt the dir name if needed
-import { execSync, renameSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
+import { renameSync } from 'node:fs';
 import path from 'node:path';
 const distDir = path.resolve('dist');
 const tmpZip = path.resolve('.app-bundle.zip.tmp');

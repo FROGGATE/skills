@@ -10,6 +10,10 @@ it is auto-wrapped in a paragraph on save — but if you want any kind of format
 and attributes documented below. Anything outside this allow-list is stripped on
 save.
 
+Through MCP, plain text that reads as markdown — a line starting with `# `, `- `,
+`* ` or `> `, two numbered lines, a `| --- |` table line, a code fence, `**bold**`
+or `[text](address)` — is refused instead of saved: write it as HTML.
+
 When you read a long-text column back, the value you receive is the saved HTML —
 prepare for it on the display side.
 

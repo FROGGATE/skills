@@ -49,8 +49,9 @@ this at all; ship server-ready HTML instead (a static generator, or plain pages)
 Only the first two steps are prerequisites for the markup to do anything; walk the
 customer through them, they cannot be done from code.
 
-1. **Publish the app** in **Settings → Aplikace** (create the app, upload the ZIP,
-   activate the version — see the ZIP layout section of the FROGGATE API skill).
+1. **Publish the app** in **Settings → Aplikace**: the customer creates the app, you upload
+   the ZIP as a new version through MCP and the customer activates it (see
+   `references/publishing.md`).
 2. **Link an API key with read access.** On the app's **API klíč** tab the customer
    picks an active key; in **Settings → API → Oprávnění** that key needs *read*
    access to every section the site pulls from. This is the hard boundary — a

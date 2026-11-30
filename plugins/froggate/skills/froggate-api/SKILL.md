@@ -2,7 +2,7 @@
 name: froggate-api
 description: "Guide to building apps and websites on FROGGATE and integrating with its API. Use when the user wants to build something on FROGGATE or connect something to it, or asks what can be built — server-side backend integration, public-facing presentation website, per-user frontend app with login and registration, a shared-record link (access token), an app that runs inside a FROGGATE section, publishing a web app into FROGGATE with content from sections, automation and webhooks, or a program that reads and posts messages in the company chat. Covers the building blocks and how to set each up in FROGGATE, all API key types (backend, fgs_public_, fgs_login_ incl. the per-record access-token mode, the in-section temporary key), and connecting the FROGGATE MCP server, which building on FROGGATE also needs."
 metadata:
-  version: "38"
+  version: "39"
 ---
 
 # FROGGATE API — Agent Skill
@@ -36,7 +36,7 @@ Building on FROGGATE always takes both:
 - **The FROGGATE MCP server** works inside the user's account: it creates and changes sections, columns, statuses and their settings, explains what each setting does (`get_settings_reference`), and reads and writes records while you build and test. It also serves the company's knowledge in FROGGATE (`get_knowledge`) — rules its people wrote for how their sections are read and filled. Read the knowledge of every section your code will write before designing what it writes: the code runs later without an AI, so those rules must be built into it.
 - **This skill** covers everything around the code: which key, sign-in flows, the REST API, publishing the app.
 
-**If the MCP server is not connected, set it up before you start building** (see "Connecting the MCP server" at the end of this file). Do not work around it with throwaway scripts that call the REST API to create test records or reshape data: the REST API cannot touch the structure at all, and for data you would lose what MCP adds — the settings reference and the instructions on what each value means. Neither tool creates API keys, publishes an app or adds section actions; for those, tell the user exactly what to set in FROGGATE.
+**If the MCP server is not connected, set it up before you start building** (see "Connecting the MCP server" at the end of this file). Do not work around it with throwaway scripts that call the REST API to create test records or reshape data: the REST API cannot touch the structure at all, and for data you would lose what MCP adds — the settings reference and the instructions on what each value means. Neither tool creates API keys, creates an app or activates its version, or adds section actions; for those, tell the user exactly what to set in FROGGATE. A new version of an app you upload yourself through MCP, with a preview for the user to check (`references/publishing.md`).
 
 ## What you can build — building blocks
 
@@ -73,7 +73,7 @@ This file holds what every integration needs. Open a reference when the task rea
 | write a value into a long-text (`text`) column — it is HTML with an allow-list | `references/text-column-html-format.md` |
 | read or post chat messages | `references/chat-endpoints.md` |
 | write the client code — TypeScript types, one client class per scenario, examples | `references/client-code.md` |
-| build a frontend app to publish in FROGGATE (Settings → Aplikace) — ZIP layout, build step, reporting errors to a chat channel | `references/publishing.md` |
+| build a frontend app to publish in FROGGATE (Settings → Aplikace) — ZIP layout, build step, deploying a new version through MCP, reporting errors to a chat channel | `references/publishing.md` |
 | put texts and images the customer edits in sections into a published site's HTML (`data-fg-*`) | `references/web-content.md` |
 | build an app that runs inside a FROGGATE section (Internal application widget) | `references/in-section-app.md` |
 | need the exact request fields, response fields, allowed values or error codes of an endpoint | `references/api/<group>.md` — `auth.md`, `dynamic-tables.md`, `chat.md`, `published-app-report.md` (one per first segment of the endpoint path) |
@@ -133,7 +133,7 @@ Read `references/client-code.md` before writing the client — there is one clie
 
 ### Step 5 — Plan the deployment for frontend apps
 
-Frontend apps using `fgs_public_…` or `fgs_login_…` are typically hosted directly inside FROGGATE (**Settings → Aplikace** — upload a ZIP, no own hosting needed). When you are about to help build such an app, read `references/publishing.md` **before** scaffolding the project — the ZIP layout and the `process.env.NODE_ENV` fix are easier to set up upfront than to retrofit.
+Frontend apps using `fgs_public_…` or `fgs_login_…` are typically hosted directly inside FROGGATE (**Settings → Aplikace** — a ZIP you upload through MCP, no own hosting needed). When you are about to help build such an app, read `references/publishing.md` **before** scaffolding the project — the ZIP layout and the `process.env.NODE_ENV` fix are easier to set up upfront than to retrofit.
 
 ---
 

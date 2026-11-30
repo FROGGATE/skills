@@ -3,7 +3,7 @@
 Connect your AI agent to [FROGGATE](https://froggate.cloud) and let it work for you:
 
 - **In your account** — it finds and updates records, sets up sections, columns and statuses, and uses your chat when you allow it. It acts as you, with your permissions.
-- **On top of it** — it builds apps and websites on FROGGATE. You don't have to be a developer, you say what you want to achieve. The agent knows the building blocks (sign-in and registration, shared links, public forms, website content from your sections, apps inside FROGGATE, automation, chat), sets each one up, chooses the right API key, writes the code and prepares the app for publishing in FROGGATE — what only you can set there (the app's API key, publishing, section actions), it tells you step by step.
+- **On top of it** — it builds apps and websites on FROGGATE. You don't have to be a developer, you say what you want to achieve. The agent knows the building blocks (sign-in and registration, shared links, public forms, website content from your sections, apps inside FROGGATE, automation, chat), sets each one up, chooses the right API key, writes the code and uploads each new version of the app to FROGGATE with a preview for you to check — what only you can set there (creating the app, putting a version live, the app's API key, section actions), it tells you step by step.
 
 Install it as a plugin — it brings the connection to your account along and keeps itself up to date.
 

@@ -7,8 +7,9 @@ combines with. Map the user's wish to blocks, settle the open product choices wi
 **Who sets what.** Sections, columns, statuses and most of their settings you create yourself
 through the FROGGATE MCP server — read its `get_settings_reference` before each column or setting;
 it says which type fits which need and what MCP cannot set yet. Add-ons (widgets) above a section's
-table or on a dashboard you add through MCP too (`get_widget_types`, `save_widget`). API keys and their
-permissions, publishing an app and section actions the user sets in FROGGATE: give them the exact list
+table or on a dashboard you add through MCP too (`get_widget_types`, `save_widget`), and so do new
+versions of a published app (`references/publishing.md`). API keys and their permissions, creating an
+app and activating its version, and section actions the user sets in FROGGATE: give them the exact list
 of what to set, never a vague "configure the permissions".
 
 Contents: Data in sections · User sign-in · Registration · Shared lists for signed-in users ·
@@ -232,8 +233,8 @@ Details: `references/web-content.md` — read it before writing any markup.
 
 The app hosted by FROGGATE on its own address — no hosting and no server of your own.
 
-Set up (user): **Settings → Aplikace** — create the app, upload the ZIP (`index.html` at its root),
-activate the version. It runs at `https://<address>-<companyId>.client-app.logea.com/`, and on the
+Set up (user): **Settings → Aplikace** — create the app and activate each version; you upload the
+versions (the ZIP, `index.html` at its root) through MCP with a preview to check. It runs at `https://<address>-<companyId>.client-app.logea.com/`, and on the
 customer's own domains through a `CNAME` record and FROGGATE support. A report key (**Hlášení**)
 sends the site's JavaScript errors into a chat channel.
 
