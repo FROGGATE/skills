@@ -52,6 +52,8 @@ interface FgTableColumn {
 interface FgTableStatus {
   id: number;
   name: string;
+  icon?: string;                 // Font Awesome 4 name without "fa-", shown in the tab; absent when not set
+  tabHint?: string;              // the tab's hint text; absent when not set
   tabView?: string;              // "table" | "kanban" | … — absent on a kanban column status
   kanbanParentStatusId?: number; // set when this status is a column of another status's board
   kanbanColumnName?: string;     // the label shown on the board column

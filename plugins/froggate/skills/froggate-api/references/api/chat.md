@@ -160,7 +160,7 @@ Content type `application/json`:
     - `isDeleted` (boolean) — The author deleted the message but a thread still hangs under it. It keeps its place, with empty text, no reactions and no attachments. Example: `false`.
     - `text` (string) — Plain text of the message. Example: `Objednávka 1024 je odeslaná`.
     - `html` (string) — The message as sanitized HTML, the way the chat shows it. Example: `<p>Objednávka <b>1024</b> je odeslaná</p>`.
-    - `source` (string, nullable) — How the message was sent when it was not typed in the chat: `api` through this API, `mcp` through the MCP server. Null when typed in the chat or sent by a table action. One of: `api`, `mcp`, `null`.
+    - `source` (string, nullable) — How the message was sent when it was not typed in the chat: `api` through this API, `mcp` through the MCP server, `assistant` by the AI assistant in the app. Null when typed in the chat or sent by a table action. One of: `api`, `mcp`, `assistant`, `null`.
     - `clientMessageId` (string, nullable) — The clientMessageId the message was sent with, so a program recognises its own messages when it reads the channel back. The chat sets its own ids too; null for a message sent without one. Example: `3f2b1c9e-0c1d-4b8a-9d2e-6f1a2b3c4d5e`.
     - `mentionedUserIds` (array of integer)
     - `reactions` (array of object)
@@ -253,7 +253,7 @@ Content type `application/json`:
     - `isDeleted` (boolean) — The author deleted the message but a thread still hangs under it. It keeps its place, with empty text, no reactions and no attachments. Example: `false`.
     - `text` (string) — Plain text of the message. Example: `Objednávka 1024 je odeslaná`.
     - `html` (string) — The message as sanitized HTML, the way the chat shows it. Example: `<p>Objednávka <b>1024</b> je odeslaná</p>`.
-    - `source` (string, nullable) — How the message was sent when it was not typed in the chat: `api` through this API, `mcp` through the MCP server. Null when typed in the chat or sent by a table action. One of: `api`, `mcp`, `null`.
+    - `source` (string, nullable) — How the message was sent when it was not typed in the chat: `api` through this API, `mcp` through the MCP server, `assistant` by the AI assistant in the app. Null when typed in the chat or sent by a table action. One of: `api`, `mcp`, `assistant`, `null`.
     - `clientMessageId` (string, nullable) — The clientMessageId the message was sent with, so a program recognises its own messages when it reads the channel back. The chat sets its own ids too; null for a message sent without one. Example: `3f2b1c9e-0c1d-4b8a-9d2e-6f1a2b3c4d5e`.
     - `mentionedUserIds` (array of integer)
     - `reactions` (array of object)
