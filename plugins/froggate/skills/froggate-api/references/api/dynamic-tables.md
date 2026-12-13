@@ -3,7 +3,7 @@
 
 Base URL: `https://api.froggate.cloud/v1/{companyId}` — replace `{companyId}` with the numeric company ID. Field names, types, allowed values and error codes below are exact.
 
-Endpoints: `/dynamic-tables/get-active-tables` · `/dynamic-tables/insert-table-row` · `/dynamic-tables/update-table-row` · `/dynamic-tables/get-table-rows` · `/dynamic-tables/aggregate-table-rows` · `/dynamic-tables/insert-column-selection-value` · `/dynamic-tables/run-action`
+Endpoints: `/dynamic-tables/get-active-tables` · `/dynamic-tables/insert-table-row` · `/dynamic-tables/insert-table-rows` · `/dynamic-tables/update-table-row` · `/dynamic-tables/update-rows-by-filter` · `/dynamic-tables/get-table-rows` · `/dynamic-tables/aggregate-table-rows` · `/dynamic-tables/insert-column-selection-value` · `/dynamic-tables/run-action`
 
 ## POST /dynamic-tables/get-active-tables
 
@@ -24,7 +24,7 @@ Get all tables and table data structure, allowed for your client account. All bo
 Content type `application/json`:
 
 - `status` (string) — Example: `ok`.
-- `statusInfo` (string) — Example: `null`.
+- `statusInfo` (string) — Null, or — when a listed section carries `linkedFrom` — a sentence on filtering its rows by the records linking to it (the `linkedFrom` / `notLinkedFrom` filter condition). Example: `null`.
 - `errorCode` (string) — Example: `null`.
 - `data` (object)
   - `tables` (array of object)
@@ -55,6 +55,11 @@ Content type `application/json`:
       - `notEditableReason` (string) — Present only when `editable` is false (absent otherwise). Why the column cannot be written. The first values describe the COLUMN — the section computes or reserves the value, so no key can ever write it and the value must be produced by changing the columns it is derived from. `columnTypeIsNeverWritableByApi` = the system fills the column itself (who created the record, when, the status change time, the record ID) or it is an image uploaded in the app; no setting changes that. The last two describe THE CALLER — `callerHasNoEditPermissionForThisColumn` and `columnIsOutsideTheApiKeyWriteScope` — so the same column may be writable for a different user or key. One of: `valueTakenFromLinkedRecord`, `filledByAutomaticSeries`, `composedFromOtherColumns`, `filledBySumFromLinkedSection`, `filledByFormula`, `filledByDateDifference`, `filledByDateFromLinkedRows`, `columnTypeIsNeverWritableByApi`, `writingThroughApiDisabledForThisColumn`, `callerHasNoEditPermissionForThisColumn`, `columnIsOutsideTheApiKeyWriteScope`. Example: `filledByFormula`.
       - `type` (string) — Type of this column. `text` columns store HTML — see https://client.froggate.cloud/apidoc/text-column-html-format.md for the allowed tag/attribute list when writing values. `from_other_table` is a link to another section — see `linkedTableId`. Auto-filled columns are reported by the kind of value they hold: who created the record = `user` (read like any user column), creation and status-change time = `datetime`. One of: `varchar`, `text`, `float`, `date`, `datetime`, `selection`, `user`, `from_other_table`, `int`, `image`.
       - `valueFormat` (string) — JSON value format expected by `insert-table-row` / `update-table-row` for this column. `string` = JSON string. `number` = JSON number (int or float, no quotes). `integer` = JSON integer (used for selection option ids, user ids, link-target row ids). `date` = JSON string in YYYY-MM-DD format. `datetime` = JSON string in YYYY-MM-DD HH:MM:SS format. `object` = image columns only: read-only, a read returns `{fileName, size, width, height}` or null. One of: `string`, `number`, `integer`, `date`, `datetime`, `object`.
+    - `linkedFrom` (array of object) — Present only when other sections link to this one (absent otherwise, and when `verbose=false`). Each item is a `from_other_table` column of another section whose `linkedTableId` is this section — listed only when that section's own `columns` would list the column to you. Records about this section's records kept in such a section are read there: `get-table-rows` on that section can filter by this section's columns through its link column. This section's rows that have or lack such a record are read with the filter condition `linkedFrom` / `notLinkedFrom` on that link column.
+      - `tableId` (integer) — ID of the section that links to this one. Example: `1495`.
+      - `tableName` (string, nullable) — Name of that section (its menu item name, as `mainMenuName` of its own entry). Example: `Complaints`.
+      - `columnId` (integer) — ID of the link column in that section. Example: `7980`.
+      - `columnName` (string) — Name of the link column. Example: `Shipment`.
     - `actions` (array of object) — Actions of this table that your API key may execute via `run-action`. Empty for most keys — an action appears here only when it is API-enabled and granted to your key. Omitted when `verbose=false`.
       - `actionId` (integer) — Action ID to pass to `run-action`. Example: `123`.
       - `name` (string) — Action name as configured in the section. Example: `Print labels`.
@@ -130,6 +135,74 @@ Content type `application/json`:
 - `data` (null)
 
 
+## POST /dynamic-tables/insert-table-rows
+
+**Insert many table rows**
+
+Writes up to 100 rows of one table in one request — for imports and synchronisations that would otherwise send `insert-table-row` once per record. Each row is written exactly as `insert-table-row` would write it: the same checks, the same upsert through `updateOnDuplicateColumnId`, the same automations that run after a row is written.
+
+**Every row gets its own result.** Rows are written one after another in the order sent, and a refused or failed row does not stop the others. The request answers `status: "ok"` once every row has a result — even when some or all rows failed — and `data.rows` holds one result per row, in the order of `rows`. Read each row's `status` and re-send only the rows marked `error`, after fixing what their `errorCode` names.
+
+The request is refused as a whole only when nothing can be written: a missing or malformed `tableId` or `rows`, no rows or more than 100, a table that does not exist, or a key that may not write into it. Then no row is written.
+
+**Retrying safely.** When the request fails without an answer (a timeout, a lost connection), some rows may already be written. Give every row an `updateOnDuplicateColumnId` with a value unique to the record, and sending the same rows again updates them instead of adding duplicates. A row answered with `INTERNAL_SERVER_ERROR` may or may not have been written; re-send it the same way.
+
+Rows are written one after another, each running the same automations as `insert-table-row`, so a request of 100 rows into a table with many of them can take tens of seconds; allow for that in the client's timeout. Not available for public keys and login-flow keys (per-user frontend integrations), which write one row per request with `insert-table-row`.
+
+### Request body (`application/json`)
+
+- `tableId` (integer, format int64, required) — The table every row is written into. One request carries the rows of one table. Example: `25`.
+- `rows` (array of object, required) — 1 to 100 rows, written in this order. Each row is the body of `insert-table-row` without `tableId` (a `tableId` equal to the request's is accepted, a different one refuses that row) and without `files` — attach files with `insert-table-row`, a row carrying them is refused. Each row is checked on its own, exactly like `insert-table-row` checks its body. Min items `1`, max items `100`.
+  - `statusId` (integer, required) — Example: `15`.
+  - `columnsData` (array of object, required) — If the same columnId is listed more than once, only its last occurrence is used — for the stored value as well as for updateOnDuplicateColumnId.
+    - `columnId` (integer) — Example: `110`.
+    - `value` (one of the variants below) — Value to write. JSON type depends on the column's `valueFormat` from get-active-tables: string for text/date (YYYY-MM-DD)/datetime (YYYY-MM-DD HH:MM:SS), number for float (no quotes), integer for selection (option id) / user (user id) / link columns (target row id; a string of digits is accepted too, surrounding spaces ignored, any other value is refused). A date-and-time without a time zone is taken as Czech local time (Europe/Prague); one with a zone — `Z` or ±HH:MM, e.g. `2026-11-15T13:30:00Z`, also the form row reads return — is converted to it. Length limits for string columns: `varchar` up to 200 characters (longer values are silently truncated), `text` up to ~16 000 characters. Values written to `text` columns are interpreted as HTML and sanitized server-side — see https://client.froggate.cloud/apidoc/text-column-html-format.md for the allowed tag/attribute list and required patterns.
+      - variant 1: string — Example: `test 123`.
+      - variant 2: number — Example: `42.5`.
+      - variant 3: integer — Example: `7`.
+      - variant 4: null
+  - `updateOnDuplicateColumnId` (integer) — As in `insert-table-row`: when a row of the table already holds this column's value, that row is updated instead of inserting a new one. Rows are written one after another, so two rows of one request with the same value end as one record carrying the later row's values. Example: `110`.
+
+### Responses
+
+#### 200 — OK response — every row has a result in `data.rows`; check each row's `status`. A refusal of the whole request comes back as `status: "error"` with `data: null`.
+
+Content type `application/json`:
+
+- `status` (string) — Example: `ok`.
+- `statusInfo` (string) — Example: `Rows processed: 1 written, 1 failed`.
+- `errorCode` (string, nullable) — Only when the whole request is refused: `MISSING_PARAMETER` — `tableId` or `rows` is missing; `INVALID_PARAMETER` — `tableId` is not an integer, or `rows` is not an array, is empty or has more than 100 rows; `NOT_FOUND` — the table does not exist. No row is written in any of these cases. Example: `null`.
+- `data` (object, nullable)
+  - `batchId` (string) — Identifies this request. Each row is listed in Settings → API → Log as a record of its own, and this value finds all of them there; quote it when reporting a problem. Example: `3f9c2a71d04be855`.
+  - `okCount` (integer) — Rows written. Example: `1`.
+  - `errorCount` (integer) — Rows refused or failed. Example: `1`.
+  - `rows` (array of object) — One result per row, in the order of the request's `rows`.
+    - `index` (integer) — Position of the row in the request's `rows`, counted from 0. Example: `0`.
+    - `status` (string) — One of: `ok`, `error`.
+    - `statusInfo` (string) — On success "Row inserted" (also when an upsert updated an existing row); on error the reason, naming the column or value it concerns. Example: `Row inserted`.
+    - `errorCode` (string, nullable) — On error: `NOT_FOUND` — the status, a column or `updateOnDuplicateColumnId` does not exist in this table; `MISSING_PARAMETER` — the row lacks `statusId`, `columnsData` or a column's `columnId` / `value`; `INVALID_PARAMETER` — a value of the wrong type, a selection option, linked row or user that does not exist, a column that cannot be written, a row that is not an object, carries a `tableId` other than the request's integer `tableId`, or carries `files`; `BAD_REQUEST` — the row is outside the key's scope (a column or status the key may not write, a status change it may not make), which `insert-table-row` answers with HTTP 403; `INTERNAL_SERVER_ERROR` — a failure on our side, `statusInfo` carries a reference to quote. Example: `null`.
+    - `rowId` (integer, nullable) — ID of the row written — a new one, or the existing row an upsert updated. `null` on error. Example: `123`.
+    - `updatedColumns` (object, nullable) — As in `insert-table-row`: empty unless `updateOnDuplicateColumnId` matched a row and changed it; then, of the columns sent (and the status), those whose stored value the row changed, each with `originalValue` and `newValue`. `null` on error.
+
+#### 400 — Error response
+
+Content type `application/json`:
+
+- `status` (string) — Example: `error`.
+- `statusInfo` (string) — Example: `API key is invalid for this company`.
+- `errorCode` (string) — One of: `BAD_REQUEST`.
+- `data` (null)
+
+#### 403 — The key may not use this endpoint (public and login-flow keys), or may not write into the table. No row is written.
+
+Content type `application/json`:
+
+- `status` (string) — Example: `error`.
+- `statusInfo` (string)
+- `errorCode` (string) — One of: `BAD_REQUEST`.
+- `data` (null)
+
+
 ## POST /dynamic-tables/update-table-row
 
 **Update table row**
@@ -155,7 +228,7 @@ Update row in selected table. To delete a row, set `statusId` to `0` — there i
     - `note` (string) — Example: `test`.
     - `fileCategoryId` (integer, nullable) — Optional. Files the attachment into one of the section's file categories. The category must belong to the same section, otherwise the request is refused. Omit it or send null to leave the file uncategorised. The ids are listed in the app under Settings -> API -> Element IDs. Example: `4`.
   - `updateFiles` (array of object) — Refiles files already attached to this row into a different file category. The file content is not touched.
-    - `fileId` (integer, required) — Id of a file already attached to this row. A file of another row is refused. Example: `10`.
+    - `fileId` (integer, required) — Id of a file already attached to this row. A file of another row, or one the key's user may not open in the app, is refused. Example: `10`.
     - `fileCategoryId` (integer, nullable, required) — The section's file category to file it under, or null to leave it uncategorised. The category must belong to the same section. The ids are listed in the app under Settings -> API -> Element IDs. Example: `4`.
 
 ### Responses
@@ -190,6 +263,87 @@ Content type `application/json`:
 - `data` (null)
 
 
+## POST /dynamic-tables/update-rows-by-filter
+
+**Update rows by filter**
+
+Changes every row of a table that a filter selects, by one rule: each changed column gets a fixed value or the value of another column of the same row, optionally only where it is empty, and the rows may move to another status. Use it instead of many `update-table-row` calls when the same change goes to many rows; a value that differs per row is `update-table-row`'s. It never deletes.
+
+**Start:** send the filter, the changes and `expectedRows` — the number of rows the update is to change (with a change only into empty cells, or a status change, only the rows that would change count). When the filter selects another number, nothing is written and the answer is `ROW_COUNT_MISMATCH` with the right number in `data.rowCount`.
+
+**In parts:** each call works about 20 seconds and answers how many rows are done and remain. While `done` is `false`, call again with only the returned `operationId` — nothing runs between the calls, so an update you stop calling stays half done. An `operationId` lasts an hour from its last call and only for the key that started it. Set your client's timeout well above 20 seconds and send the parts one after another, never two at once (`OPERATION_RUNNING`).
+
+**Which rows:** those the filter selected when the update started — rows added later are not changed; a row the filter no longer selects when its turn comes is skipped (`skippedRows`). Each row is written as by `update-table-row`, with the same checks of the key and the section's automations; a refused row is counted in `failures` with its reason and the rest go on.
+
+**Which keys:** a backend key and the temporary key an application receives inside a FROGGATE section (`fgs_temp_…`). A public key and a login-flow (signed-in user) key get HTTP 403. At most 50000 rows and 20 changed columns.
+
+### Request body (`application/json`)
+
+- `tableId` (integer, format int64) — Example: `25`.
+- `filter` (object) — The same filter as in `get-table-rows` (`status`, `id`, `columnsValues`, `columnsNotNull`, `conditions`) — the update changes exactly the rows `get-table-rows` would return with it.
+  - `status` (integer) — ID of status Example: `15`.
+  - `columnsValues` (object) — Exact match on column values, as in `get-table-rows`.
+  - `columnsNotNull` (array of integer) — Column IDs that must be non-empty.
+  - `conditions` (array of object) — Max items `50`.
+    - `columnId` (integer, required) — Column ID — of this table, or of a table this one links to (joined the same way as in `columnsValues`); for `linkedFrom` / `notLinkedFrom` the link column of a table that links to this one. Only a column the API key can read; any other is refused with an error naming it. Example: `123`.
+    - `operator` (string, required) — - `eq` / `neq` — equal / not equal. `neq` also matches empty cells. - `gt`, `gte`, `lt`, `lte` — greater than, greater or equal, less than, less or equal. - `between` — `value` is `[from, to]`, both included. On a number or a date `from` after `to` is refused with `INVALID_PARAMETER`, not answered with an empty result. - `in` / `notIn` — `value` is a list (at most 1000 values). `notIn` also matches empty cells. On a text column the whole text must equal a value; to find a value inside a longer text, use `contains`. - `contains` — the text contains `value`, ignoring case and diacritics (`dvorak` finds `Dvořák`, `DVOŘÁK` finds `dvorak`). `value` may also be a list of texts (at most 1000): a row matches when its text contains any of them. A whole number in the list is searched for as its digits. - `empty` / `notEmpty` — the cell is empty / filled; no `value`. On a text column an empty text counts as empty. - `linkedFrom` / `notLinkedFrom` — the row has / has no record in another table that points to it: `columnId` is that table's link column to this table (listed under `linkedFrom` of this table in `get-active-tables`), no `value`. `conditions` and `status` narrow which of its records count, for example customers without an order this year: `{"columnId": 7458, "operator": "notLinkedFrom", "conditions": [{"columnId": 7460, "operator": "gte", "value": "2026-01-01"}]}`. Only records in the statuses the API key may read in that table count — never a deleted record. That table must be readable to the key as a whole (for a signed-in user only a shared table), and its columns used here readable too; any other column is refused with an error naming it. Which operators a column takes depends on its type: a number, a date and a text take all of them except that `contains` is for texts only; a date and time takes `eq`, `neq`, the ranges and `between`, `empty` and `notEmpty`; a selection, a user, a who-added and a link column take `eq`, `neq`, `in`, `notIn`, `empty` and `notEmpty`; any other column only `empty` and `notEmpty`. A list of values to find (`in`, or `contains` with a list) is answered by `get-table-rows` with `parameters.unmatchedValues`: the values that no row matching the whole filter equals (`in`) or contains (`contains`), across all pages. One of: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between`, `in`, `notIn`, `contains`, `empty`, `notEmpty`, `linkedFrom`, `notLinkedFrom`. Example: `between`.
+    - `value` (one of the variants below) — The value to compare with — omitted (or null) for `empty` / `notEmpty` and for `linkedFrom` / `notLinkedFrom`, a list of two for `between`, a list for `in` / `notIn`, a text or a list of texts for `contains`. A number column takes numbers; a date column a date `YYYY-MM-DD`; a date-and-time column `YYYY-MM-DD HH:MM:SS` or a bare date `YYYY-MM-DD`, which stands for the whole day (`lte 2026-09-30` includes that evening, `eq 2026-09-30` matches any time on that day); a selection column option IDs (as in `get-active-tables` → `possibleValues`; a number or the same digits as text) or option names, and a value that is neither an option ID nor an option name of the column is refused; a user or who-added column user IDs; a link column IDs of rows in the linked table; a text column a text. Example: `["2026-07-01","2026-09-30"]`.
+      - variant 1: string, nullable
+      - variant 2: number
+      - variant 3: array of one of the variants below
+        - variant 1: string
+        - variant 2: number
+    - `conditions` (array of object) — Only with `linkedFrom` / `notLinkedFrom` (anywhere else refused with `INVALID_PARAMETER`): conditions on the records of the linking table, on its own columns, in the same shape as a condition here except that they cannot be `linkedFrom` / `notLinkedFrom`. A record counts when it matches all of them. Max items `50`.
+      - `columnId` (integer, required) — Example: `7460`.
+      - `operator` (string, required) — One of: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between`, `in`, `notIn`, `contains`, `empty`, `notEmpty`.
+      - `value` (any) — As `value` above.
+    - `status` (one of the variants below) — Only with `linkedFrom` / `notLinkedFrom` (anywhere else refused with `INVALID_PARAMETER`): status ID(s) of the linking table; its records in other statuses do not count. A status the key cannot read there is refused with `INVALID_PARAMETER`. Example: `[12,13]`.
+      - variant 1: integer
+      - variant 2: array of integer
+- `changes` (array of object) — The changed columns. Each has `columnId` and exactly one of `value` (a fixed value in the column's format, as in `update-table-row`; `null` empties the cell) and `fromColumnId` (the value of another column of the same row). A copy takes a column of the same type; a text column takes text, numbers, dates and options, a number column a row ID, a date column a date and time. Max items `20`.
+  - `columnId` (integer, required) — Example: `123`.
+  - `value` (any) — Fixed value for every row. Example: `Shipped`.
+  - `fromColumnId` (integer) — Column of the same row whose value is copied. Example: `124`.
+  - `onlyEmpty` (boolean) — Change the cell only where it is empty. Default: `false`.
+- `statusId` (integer) — Status to move the rows to; omit to keep theirs. `0` (delete) is refused — this endpoint never deletes. Example: `16`.
+- `expectedRows` (integer) — Required to start: how many rows the update is to change, as agreed with whoever asked for it. When the filter selects another number, nothing is written and the answer is `ROW_COUNT_MISMATCH` with the right number in `data.rowCount`. Example: `1200`.
+- `operationId` (string) — The `operationId` of the previous answer: goes on with that update. Send nothing else.
+
+### Responses
+
+#### 200 — OK response
+
+Content type `application/json`:
+
+- `status` (string) — Example: `ok`.
+- `statusInfo` (string)
+- `errorCode` (string) — On error: `NOT_FOUND` — no active table with this `tableId`, a status or column that does not exist, or no running update with this `operationId` (it finished, an hour passed since its last call, or another key started it — start it again with the filter). `NOT_ALLOWED` — the API key's user has no access to the data of this table. `ROW_COUNT_MISMATCH` — the filter selects another number of rows than `expectedRows`; nothing was written, `data.rowCount` is the right number. `OPERATION_RUNNING` — another call of the same update has not answered yet; call again once it has. A table, column or status outside the key's write access comes back as HTTP 403 — see Errors in the introduction.
+- `data` (object)
+  - `operationId` (string, nullable) — Send it alone in the next call while `done` is false; null once the update is done.
+  - `done` (boolean)
+  - `totalRows` (integer) — Rows the update started with.
+  - `processedRows` (integer)
+  - `remainingRows` (integer)
+  - `updatedRows` (integer) — Rows changed so far, over all the calls.
+  - `unchangedRows` (integer) — Rows that already had the values (or got their cell filled meanwhile, with `onlyEmpty`).
+  - `skippedRows` (integer) — Rows the filter no longer selected when their turn came.
+  - `failedRows` (integer)
+  - `failures` (array of object) — Refused rows by reason, with up to 20 of their IDs.
+    - `reason` (string)
+    - `count` (integer)
+    - `rowIds` (array of integer)
+  - `rowCount` (integer) — With `ROW_COUNT_MISMATCH` only: the number of rows the update would change.
+
+#### 400 — Error response
+
+Content type `application/json`:
+
+- `status` (string) — Example: `error`.
+- `statusInfo` (string) — Example: `API key is invalid for this company`.
+- `errorCode` (string) — One of: `BAD_REQUEST`.
+- `data` (null)
+
+
 ## POST /dynamic-tables/get-table-rows
 
 **Get table rows**
@@ -202,25 +356,33 @@ Get data of selected table rows
 - `parameters` (object) — Main parameters for request
   - `limit` (integer) — Number of records per page. A larger value is refused with `INVALID_PARAMETER`; read more rows page by page. Minimum `1`, maximum `1000`. Default: `100`. Example: `10`.
   - `page` (integer) — Page number, starting at 1. The response's `parameters.pages` says how many pages there are at the requested `limit`. Minimum `1`. Default: `1`. Example: `1`.
-  - `order` (string) — Order of records. Records are ordered by the time they were added (`DESC` = newest first). They follow their manual order (records dragged into place) instead when `filter.status` asks for exactly one status whose tab is sorted manually — by its own setting, by the section's, or because it is shown as a kanban board (in the order of its cards) — or, without a filter for exactly one status, when the whole section is sorted manually. `DESC` then lists them top to bottom as the table shows them, `ASC` bottom to top. One of: `ASC`, `DESC`. Default: `DESC`. Example: `ASC`.
+  - `order` (string) — Order of records. With `orderBy` it is the direction of that column's values. Without it, records are ordered by the time they were added (`DESC` = newest first). They follow their manual order (records dragged into place) instead when `filter.status` asks for exactly one status whose tab is sorted manually — by its own setting, by the section's, or because it is shown as a kanban board (in the order of its cards) — or, without a filter for exactly one status, when the whole section is sorted manually. `DESC` then lists them top to bottom as the table shows them, `ASC` bottom to top. One of: `ASC`, `DESC`. Default: `DESC`. Example: `ASC`.
+  - `orderBy` (integer) — ID of a column to order the records by its value, in the direction of `order`. Records with the same value come in the order of their ID, in the same direction, so pages neither overlap nor skip records. Empty cells come first with `ASC` and last with `DESC`. It takes a text, number, ID, date, date-and-time, time-added, status-change-time or selection column (a selection by the option's name); a user, "who added", link, long-text or image column is refused with `INVALID_PARAMETER`, and so is a column the API key cannot read. Example: `123`.
   - `showFiles` (boolean) — If true, the base64 content of every file attached to a row is sent in the response. Otherwise only the file metadata is sent. Either way the files list is returned only when the API key is allowed to read files on this table. Default: `false`. Example: `true`.
   - `returnColumns` (array of integer) — If set, each returned row's columns map contains only these column IDs. If omitted, every column the key can see is returned. Column IDs that are inaccessible or do not exist on the table are ignored.
-- `filter` (object) — If this parameters is set, records are filtered by selected filters. All filters are applied. If you want to filter for example just by status - add only status parameter. Only columns the API key can read may be used in columnsValues, columnsNotNull and conditions; any other column is refused with an error naming it. A column of a linked section is usable when it is the display value (valueDisplay) of a link column the key reads, or when the key may read that section (for a signed-in user only a shared section). An empty list ([]) counts as no filter.
+- `filter` (object) — If this parameters is set, records are filtered by selected filters. All filters are applied. If you want to filter for example just by status - add only status parameter. Only columns the API key can read may be used in columnsValues, columnsNotNull and conditions; any other column is refused with an error naming it. A column of a linked section is usable when it is the display value (valueDisplay) of a link column the key reads, or when the key may read that section (for a signed-in user only a shared section). A column you can see in get-active-tables that belongs to a section this table does not link to is refused with INVALID_PARAMETER — when that section links to this one (`linkedFrom` in get-active-tables), put the condition inside a `linkedFrom` / `notLinkedFrom` condition on its link column. An empty list ([]) counts as no filter.
   - `status` (integer) — ID of status Example: `15`.
   - `id` (integer) — ID of row Example: `26`.
   - `columnsValues` (object) — If this parameters is set, rows are filtered by an exact match on column values. Each key is a column ID (surrounding spaces are ignored; a key made of anything else than digits is refused). A value matches rows where the column equals it: give a text column text, a selection column the option's name or ID, a number, user or link column a number (a boolean counts as 1 or 0) — a number given to a text column is compared as a number and matches the wrong rows; a date column a date YYYY-MM-DD, a date-and-time column a date (the whole day) or a date and time YYYY-MM-DD HH:MM:SS (the form a read returns, with T and a time zone, is accepted too) — any other value there is refused with INVALID_PARAMETER, except an empty text and a zero date (0000-00-00), which are not checked as a date and are compared as sent. A null value matches rows where the column is empty (IS NULL). All conditions are combined with AND.
     - `123` (string|number|boolean|null) — '123' is just example - it is ID of column. The row's value in this column must equal the given value, or be empty when the value is null. If this table is connected to another table, you can also use the column ID from the target table; only connected rows the API key can read count (rows in the statuses the key allows for that table, never deleted rows). Example: `test`.
     - `456` (string|number|boolean|null) — Example: `test`.
   - `columnsNotNull` (array of integer) — Column IDs that must be non-empty (IS NOT NULL). To match empty cells (IS NULL) instead, pass the column with a null value in columnsValues.
-  - `conditions` (array of object) — Conditions with an operator — ranges (dates, numbers), lists, text search, empty / filled. Use them where an exact match in `columnsValues` is not enough, for example rows of one month: `{"columnId": 123, "operator": "between", "value": ["2026-09-01", "2026-09-30"]}`. Max items `50`.
-    - `columnId` (integer, required) — Column ID — of this table, or of a table this one links to (joined the same way as in `columnsValues`). Only a column the API key can read; any other is refused with an error naming it. Example: `123`.
-    - `operator` (string, required) — - `eq` / `neq` — equal / not equal. `neq` also matches empty cells. - `gt`, `gte`, `lt`, `lte` — greater than, greater or equal, less than, less or equal. - `between` — `value` is `[from, to]`, both included. On a number or a date `from` after `to` is refused with `INVALID_PARAMETER`, not answered with an empty result. - `in` / `notIn` — `value` is a list (at most 1000 values). `notIn` also matches empty cells. - `contains` — the text contains `value` (case-insensitive). - `empty` / `notEmpty` — the cell is empty / filled; no `value`. On a text column an empty text counts as empty. Which operators a column takes depends on its type: a number, a date and a text take all of them except that `contains` is for texts only; a date and time takes `eq`, `neq`, the ranges and `between`, `empty` and `notEmpty`; a selection, a user, a who-added and a link column take `eq`, `neq`, `in`, `notIn`, `empty` and `notEmpty`; any other column only `empty` and `notEmpty`. One of: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between`, `in`, `notIn`, `contains`, `empty`, `notEmpty`. Example: `between`.
-    - `value` (one of the variants below) — The value to compare with — omitted (or null) for `empty` / `notEmpty`, a list of two for `between`, a list for `in` / `notIn`. A number column takes numbers; a date column a date `YYYY-MM-DD`; a date-and-time column `YYYY-MM-DD HH:MM:SS` or a bare date `YYYY-MM-DD`, which stands for the whole day (`lte 2026-09-30` includes that evening, `eq 2026-09-30` matches any time on that day); a selection column option IDs (as in `get-active-tables` → `possibleValues`; a number or the same digits as text) or option names, and a value that is neither an option ID nor an option name of the column is refused; a user or who-added column user IDs; a link column IDs of rows in the linked table; a text column a text. Example: `["2026-07-01","2026-09-30"]`.
+  - `conditions` (array of object) — Conditions with an operator — ranges (dates, numbers), lists, text search, empty / filled, and whether a record of another table points to the row (`linkedFrom` / `notLinkedFrom`). Use them where an exact match in `columnsValues` is not enough, for example rows of one month: `{"columnId": 123, "operator": "between", "value": ["2026-09-01", "2026-09-30"]}`. Max items `50`.
+    - `columnId` (integer, required) — Column ID — of this table, or of a table this one links to (joined the same way as in `columnsValues`); for `linkedFrom` / `notLinkedFrom` the link column of a table that links to this one. Only a column the API key can read; any other is refused with an error naming it. Example: `123`.
+    - `operator` (string, required) — - `eq` / `neq` — equal / not equal. `neq` also matches empty cells. - `gt`, `gte`, `lt`, `lte` — greater than, greater or equal, less than, less or equal. - `between` — `value` is `[from, to]`, both included. On a number or a date `from` after `to` is refused with `INVALID_PARAMETER`, not answered with an empty result. - `in` / `notIn` — `value` is a list (at most 1000 values). `notIn` also matches empty cells. On a text column the whole text must equal a value; to find a value inside a longer text, use `contains`. - `contains` — the text contains `value`, ignoring case and diacritics (`dvorak` finds `Dvořák`, `DVOŘÁK` finds `dvorak`). `value` may also be a list of texts (at most 1000): a row matches when its text contains any of them. A whole number in the list is searched for as its digits. - `empty` / `notEmpty` — the cell is empty / filled; no `value`. On a text column an empty text counts as empty. - `linkedFrom` / `notLinkedFrom` — the row has / has no record in another table that points to it: `columnId` is that table's link column to this table (listed under `linkedFrom` of this table in `get-active-tables`), no `value`. `conditions` and `status` narrow which of its records count, for example customers without an order this year: `{"columnId": 7458, "operator": "notLinkedFrom", "conditions": [{"columnId": 7460, "operator": "gte", "value": "2026-01-01"}]}`. Only records in the statuses the API key may read in that table count — never a deleted record. That table must be readable to the key as a whole (for a signed-in user only a shared table), and its columns used here readable too; any other column is refused with an error naming it. Which operators a column takes depends on its type: a number, a date and a text take all of them except that `contains` is for texts only; a date and time takes `eq`, `neq`, the ranges and `between`, `empty` and `notEmpty`; a selection, a user, a who-added and a link column take `eq`, `neq`, `in`, `notIn`, `empty` and `notEmpty`; any other column only `empty` and `notEmpty`. A list of values to find (`in`, or `contains` with a list) is answered by `get-table-rows` with `parameters.unmatchedValues`: the values that no row matching the whole filter equals (`in`) or contains (`contains`), across all pages. One of: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between`, `in`, `notIn`, `contains`, `empty`, `notEmpty`, `linkedFrom`, `notLinkedFrom`. Example: `between`.
+    - `value` (one of the variants below) — The value to compare with — omitted (or null) for `empty` / `notEmpty` and for `linkedFrom` / `notLinkedFrom`, a list of two for `between`, a list for `in` / `notIn`, a text or a list of texts for `contains`. A number column takes numbers; a date column a date `YYYY-MM-DD`; a date-and-time column `YYYY-MM-DD HH:MM:SS` or a bare date `YYYY-MM-DD`, which stands for the whole day (`lte 2026-09-30` includes that evening, `eq 2026-09-30` matches any time on that day); a selection column option IDs (as in `get-active-tables` → `possibleValues`; a number or the same digits as text) or option names, and a value that is neither an option ID nor an option name of the column is refused; a user or who-added column user IDs; a link column IDs of rows in the linked table; a text column a text. Example: `["2026-07-01","2026-09-30"]`.
       - variant 1: string, nullable
       - variant 2: number
       - variant 3: array of one of the variants below
         - variant 1: string
         - variant 2: number
+    - `conditions` (array of object) — Only with `linkedFrom` / `notLinkedFrom` (anywhere else refused with `INVALID_PARAMETER`): conditions on the records of the linking table, on its own columns, in the same shape as a condition here except that they cannot be `linkedFrom` / `notLinkedFrom`. A record counts when it matches all of them. Max items `50`.
+      - `columnId` (integer, required) — Example: `7460`.
+      - `operator` (string, required) — One of: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between`, `in`, `notIn`, `contains`, `empty`, `notEmpty`.
+      - `value` (any) — As `value` above.
+    - `status` (one of the variants below) — Only with `linkedFrom` / `notLinkedFrom` (anywhere else refused with `INVALID_PARAMETER`): status ID(s) of the linking table; its records in other statuses do not count. A status the key cannot read there is refused with `INVALID_PARAMETER`. Example: `[12,13]`.
+      - variant 1: integer
+      - variant 2: array of integer
 
 ### Responses
 
@@ -235,6 +397,12 @@ Content type `application/json`:
   - `parameters` (object)
     - `pages` (integer) — Total pages count Example: `1`.
     - `rows` (integer) — Total number of rows matching the filter, across all pages Example: `437`.
+    - `unmatchedValues` (array of object) — Present only when `filter.conditions` holds a list of values to find (`in`, or `contains` with a list): for each such condition, the values that no row matching the whole filter matched — across all pages, not only this one. An empty `values` list means every value was found.
+      - `columnId` (integer) — Example: `123`.
+      - `operator` (string) — Example: `contains`.
+      - `values` (array of one of the variants below) — The values as sent in the condition.
+        - variant 1: string
+        - variant 2: number
   - `rows` (array of object)
     - `id` (integer) — Unique row ID Example: `1`.
     - `status` (integer) — Status ID Example: `10`.
@@ -249,7 +417,7 @@ Content type `application/json`:
         - `value` (mixed) — Example: `test`.
         - `valueId` (null|integer) — The option ID on selection columns and the user ID on user columns, including the auto-filled column of who created the record (`value` then holds the option's or the user's name; both null on a record the system created); null on every other column Example: `123`.
         - `valueDisplay` (mixed) — Display value from target table Example: `Text`.
-    - `files` (array of object) — Files attached to the record. Returned only when the API key is allowed to read files on this table (see the File read switch in the key's permissions for that table); otherwise the list is empty. Full-access keys always receive it. The switch is independent of the allowed read columns — attachments belong to the record, not to a column.
+    - `files` (array of object) — Files attached to the record. Returned only when the API key is allowed to read files on this table (see the File read switch in the key's permissions for that table); otherwise the list is empty. Full-access keys always receive it. The switch is independent of the allowed read columns — attachments belong to the record, not to a column. In a table that limits who sees which file categories, only files the key's user may open in the app are listed.
       - `fileName` (string) — File name Example: `test.jpg`.
       - `fileId` (integer) — Unique file ID Example: `10`.
       - `type` (string) — File type Example: `standard`.
@@ -301,14 +469,21 @@ Computes figures over the rows of a table on the server — per column the sum, 
   - `columnsValues` (object) — Exact match on column values, as in `get-table-rows`.
   - `columnsNotNull` (array of integer) — Column IDs that must be non-empty.
   - `conditions` (array of object) — Max items `50`.
-    - `columnId` (integer, required) — Column ID — of this table, or of a table this one links to (joined the same way as in `columnsValues`). Only a column the API key can read; any other is refused with an error naming it. Example: `123`.
-    - `operator` (string, required) — - `eq` / `neq` — equal / not equal. `neq` also matches empty cells. - `gt`, `gte`, `lt`, `lte` — greater than, greater or equal, less than, less or equal. - `between` — `value` is `[from, to]`, both included. On a number or a date `from` after `to` is refused with `INVALID_PARAMETER`, not answered with an empty result. - `in` / `notIn` — `value` is a list (at most 1000 values). `notIn` also matches empty cells. - `contains` — the text contains `value` (case-insensitive). - `empty` / `notEmpty` — the cell is empty / filled; no `value`. On a text column an empty text counts as empty. Which operators a column takes depends on its type: a number, a date and a text take all of them except that `contains` is for texts only; a date and time takes `eq`, `neq`, the ranges and `between`, `empty` and `notEmpty`; a selection, a user, a who-added and a link column take `eq`, `neq`, `in`, `notIn`, `empty` and `notEmpty`; any other column only `empty` and `notEmpty`. One of: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between`, `in`, `notIn`, `contains`, `empty`, `notEmpty`. Example: `between`.
-    - `value` (one of the variants below) — The value to compare with — omitted (or null) for `empty` / `notEmpty`, a list of two for `between`, a list for `in` / `notIn`. A number column takes numbers; a date column a date `YYYY-MM-DD`; a date-and-time column `YYYY-MM-DD HH:MM:SS` or a bare date `YYYY-MM-DD`, which stands for the whole day (`lte 2026-09-30` includes that evening, `eq 2026-09-30` matches any time on that day); a selection column option IDs (as in `get-active-tables` → `possibleValues`; a number or the same digits as text) or option names, and a value that is neither an option ID nor an option name of the column is refused; a user or who-added column user IDs; a link column IDs of rows in the linked table; a text column a text. Example: `["2026-07-01","2026-09-30"]`.
+    - `columnId` (integer, required) — Column ID — of this table, or of a table this one links to (joined the same way as in `columnsValues`); for `linkedFrom` / `notLinkedFrom` the link column of a table that links to this one. Only a column the API key can read; any other is refused with an error naming it. Example: `123`.
+    - `operator` (string, required) — - `eq` / `neq` — equal / not equal. `neq` also matches empty cells. - `gt`, `gte`, `lt`, `lte` — greater than, greater or equal, less than, less or equal. - `between` — `value` is `[from, to]`, both included. On a number or a date `from` after `to` is refused with `INVALID_PARAMETER`, not answered with an empty result. - `in` / `notIn` — `value` is a list (at most 1000 values). `notIn` also matches empty cells. On a text column the whole text must equal a value; to find a value inside a longer text, use `contains`. - `contains` — the text contains `value`, ignoring case and diacritics (`dvorak` finds `Dvořák`, `DVOŘÁK` finds `dvorak`). `value` may also be a list of texts (at most 1000): a row matches when its text contains any of them. A whole number in the list is searched for as its digits. - `empty` / `notEmpty` — the cell is empty / filled; no `value`. On a text column an empty text counts as empty. - `linkedFrom` / `notLinkedFrom` — the row has / has no record in another table that points to it: `columnId` is that table's link column to this table (listed under `linkedFrom` of this table in `get-active-tables`), no `value`. `conditions` and `status` narrow which of its records count, for example customers without an order this year: `{"columnId": 7458, "operator": "notLinkedFrom", "conditions": [{"columnId": 7460, "operator": "gte", "value": "2026-01-01"}]}`. Only records in the statuses the API key may read in that table count — never a deleted record. That table must be readable to the key as a whole (for a signed-in user only a shared table), and its columns used here readable too; any other column is refused with an error naming it. Which operators a column takes depends on its type: a number, a date and a text take all of them except that `contains` is for texts only; a date and time takes `eq`, `neq`, the ranges and `between`, `empty` and `notEmpty`; a selection, a user, a who-added and a link column take `eq`, `neq`, `in`, `notIn`, `empty` and `notEmpty`; any other column only `empty` and `notEmpty`. A list of values to find (`in`, or `contains` with a list) is answered by `get-table-rows` with `parameters.unmatchedValues`: the values that no row matching the whole filter equals (`in`) or contains (`contains`), across all pages. One of: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between`, `in`, `notIn`, `contains`, `empty`, `notEmpty`, `linkedFrom`, `notLinkedFrom`. Example: `between`.
+    - `value` (one of the variants below) — The value to compare with — omitted (or null) for `empty` / `notEmpty` and for `linkedFrom` / `notLinkedFrom`, a list of two for `between`, a list for `in` / `notIn`, a text or a list of texts for `contains`. A number column takes numbers; a date column a date `YYYY-MM-DD`; a date-and-time column `YYYY-MM-DD HH:MM:SS` or a bare date `YYYY-MM-DD`, which stands for the whole day (`lte 2026-09-30` includes that evening, `eq 2026-09-30` matches any time on that day); a selection column option IDs (as in `get-active-tables` → `possibleValues`; a number or the same digits as text) or option names, and a value that is neither an option ID nor an option name of the column is refused; a user or who-added column user IDs; a link column IDs of rows in the linked table; a text column a text. Example: `["2026-07-01","2026-09-30"]`.
       - variant 1: string, nullable
       - variant 2: number
       - variant 3: array of one of the variants below
         - variant 1: string
         - variant 2: number
+    - `conditions` (array of object) — Only with `linkedFrom` / `notLinkedFrom` (anywhere else refused with `INVALID_PARAMETER`): conditions on the records of the linking table, on its own columns, in the same shape as a condition here except that they cannot be `linkedFrom` / `notLinkedFrom`. A record counts when it matches all of them. Max items `50`.
+      - `columnId` (integer, required) — Example: `7460`.
+      - `operator` (string, required) — One of: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between`, `in`, `notIn`, `contains`, `empty`, `notEmpty`.
+      - `value` (any) — As `value` above.
+    - `status` (one of the variants below) — Only with `linkedFrom` / `notLinkedFrom` (anywhere else refused with `INVALID_PARAMETER`): status ID(s) of the linking table; its records in other statuses do not count. A status the key cannot read there is refused with `INVALID_PARAMETER`. Example: `[12,13]`.
+      - variant 1: integer
+      - variant 2: array of integer
 
 ### Responses
 
@@ -395,7 +570,7 @@ Content type `application/json`:
 
 Execute a configured table action (e.g. generating PDF labels) on one or more rows — the same operation a user triggers from the table, with the same configuration. The caller only picks the rows (and optionally a count); what the action does is fully defined by its configuration in the section settings.
 
-**Which actions can be called:** only action types enabled for API execution by FROGGATE, and only actions granted to your API key (Settings → API → key detail → the allowed table's detail → Allowed actions; a full-access key may run every API-enabled action). The executable actions, their IDs and limits are listed per table in the `actions` field of `get-active-tables`.
+**Which actions can be called:** only action types enabled for API execution by FROGGATE, and only actions granted to your API key (Settings → API → key detail → the allowed table's detail → Allowed actions; a full-access key may run every API-enabled action). An action the section restricts to selected users and roles runs only when the user the key belongs to is among them, whatever the key's access. The executable actions, their IDs and limits are listed per table in the `actions` field of `get-active-tables`.
 
 **Row conditions:** every row must belong to the action's table, must not be deleted, and its current status must be allowed — both by the key's table status scope and by the per-action status list. A key restricted to a specific user may only process that user's rows.
 
@@ -447,5 +622,5 @@ Content type `application/json`:
 
 - `status` (string) — Example: `error`.
 - `statusInfo` (string) — Example: `This action is not in the allowed actions list of this API key`.
-- `errorCode` (string) — `ACTION_NOT_ALLOWED` — the action is not granted to this API key. `TABLE_NOT_ALLOWED` — no read access to the action's table, or the table cannot be used with this key type. `ROW_STATUS_NOT_ALLOWED` — a row's current status is outside the key's table-level or per-action status list. `ROW_NOT_ALLOWED` — a row does not belong to the logged-in user. `BAD_REQUEST` — other refusals (origin/IP restrictions, endpoint not available for this key type). One of: `ACTION_NOT_ALLOWED`, `TABLE_NOT_ALLOWED`, `ROW_STATUS_NOT_ALLOWED`, `ROW_NOT_ALLOWED`, `BAD_REQUEST`.
+- `errorCode` (string) — `ACTION_NOT_ALLOWED` — the action is not granted to this API key, or the action may be run only by selected users and roles and the user this key belongs to is not among them (this applies to a full-access key too). `TABLE_NOT_ALLOWED` — no read access to the action's table, or the table cannot be used with this key type. `ROW_STATUS_NOT_ALLOWED` — a row's current status is outside the key's table-level or per-action status list. `ROW_NOT_ALLOWED` — a row does not belong to the logged-in user. `BAD_REQUEST` — other refusals (origin/IP restrictions, endpoint not available for this key type). One of: `ACTION_NOT_ALLOWED`, `TABLE_NOT_ALLOWED`, `ROW_STATUS_NOT_ALLOWED`, `ROW_NOT_ALLOWED`, `BAD_REQUEST`.
 - `data` (null)

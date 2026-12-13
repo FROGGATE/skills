@@ -296,8 +296,8 @@ Details: `references/access-model.md` (Files on a record), `references/data-endp
 
 What FROGGATE does on its own when a record changes — an e-mail to the customer, a status change, a
 webhook to another system, a document, a chat message. These are **actions** the user adds in the
-section's settings; MCP shows how an existing action is configured (`get_action_settings`) but
-cannot create one.
+section's settings; MCP shows how an existing action is configured (`get_action_settings`) and
+creates or changes scenarios and actions that run an AI agent (`save_action`), not other types.
 
 **Put reactions to a change into actions, not into the app.** An action runs whoever changed the
 record — the app, a colleague in FROGGATE, an import — while code in the app runs only when the
