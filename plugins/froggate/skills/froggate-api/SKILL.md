@@ -2,7 +2,7 @@
 name: froggate-api
 description: "Guide to building apps and websites on FROGGATE and integrating with its API. Use when the user wants to build something on FROGGATE or connect something to it, or asks what can be built — server-side backend integration, public-facing presentation website, per-user frontend app with login and registration, a shared-record link (access token), an app that runs inside a FROGGATE section, publishing a web app into FROGGATE with content from sections, automation and webhooks, or a program that reads and posts messages in the company chat. Covers the building blocks and how to set each up in FROGGATE, all API key types (backend, fgs_public_, fgs_login_ incl. the per-record access-token mode, the in-section temporary key), and connecting the FROGGATE MCP server, which building on FROGGATE also needs."
 metadata:
-  version: "39"
+  version: "40"
 ---
 
 # FROGGATE API — Agent Skill
@@ -203,7 +203,7 @@ On error:
 }
 ```
 
-Always check `response.status === "ok"` before processing `data`. One exception: on `run-action`, the `ACTION_PARTIALLY_FAILED` / `ACTION_FAILED` response of a per-row action keeps `data` populated with what already ran — see the run-action section of `references/data-endpoints.md` before discarding it.
+Always check `response.status === "ok"` before processing `data`. Three exceptions: on `run-action`, the `ACTION_PARTIALLY_FAILED` / `ACTION_FAILED` response of a per-row action keeps `data` populated with what already ran — see the run-action section of `references/data-endpoints.md` before discarding it; on `insert-table-rows`, `ok` only means every row got its own result — check `status` of each item in `data.rows`: a row refused for its content or the key's scope is not written, one with `INTERNAL_SERVER_ERROR` may have been, so resend it with `updateOnDuplicateColumnId` (insert-table-rows section of `references/data-endpoints.md`); on `update-rows-by-filter`, `ok` with `data.done: false` means the update is not finished — call again with its `operationId` — and rows it refused are in `data.failures` (its section in `references/data-endpoints.md`).
 
 ### HTTP status / error reference
 
@@ -217,7 +217,7 @@ Always check `response.status === "ok"` before processing `data`. One exception:
 - `401 This temporary key is not signed in …` — an Internal application's `fgs_temp_…` key from before the admin restricted the app's key to users. Wait for the next `fg-apikey` / `fg-apikey-error` message (or reload the application).
 - `403 Origin not allowed for this API key` — domain not in allowed origins.
 - `403 This endpoint is not available for user-restricted API keys` — login-flow keys can only call the listed endpoints.
-- `403 This endpoint is not available for a public API key` — a public key is append-only (read + insert only); `update-table-row` and deletes are refused. See "Public website" in `references/access-model.md`.
+- `403 This endpoint is not available for a public API key` — a public key is append-only (read + insert one row at a time); `update-table-row`, `update-rows-by-filter`, `insert-table-rows` and deletes are refused. See "Public website" in `references/access-model.md`.
 - `403 The updateOnDuplicateColumnId parameter is not available for this API key type` — upsert is blocked for public and per-user login-flow keys, because its row match can reach a row the caller doesn't own.
 - `403` table/column scope errors — the call is outside what the admin allowed; widen the scope or change the call.
 - `403` run-action scope refusals carry a specific `errorCode` (`ACTION_NOT_ALLOWED`, `TABLE_NOT_ALLOWED`, `ROW_STATUS_NOT_ALLOWED`, `ROW_NOT_ALLOWED`) — see the run-action section of `references/data-endpoints.md`.

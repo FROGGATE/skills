@@ -120,6 +120,27 @@ Response `data`:
 
 `updatedColumns` stays empty (`{}`) unless an upsert matched a row and changed it.
 
+## POST /dynamic-tables/insert-table-rows
+
+Use it when the integration writes many records of one table at once — an import, a periodic sync, a queue of changes collected on your side. Up to 100 rows per request, each row being the `insert-table-row` body without `tableId` and `files`:
+
+```json
+{
+  "tableId": 25,
+  "rows": [
+    { "statusId": 1, "updateOnDuplicateColumnId": 110, "columnsData": [{ "columnId": 110, "value": "ORDER-1001" }, { "columnId": 112, "value": 42.5 }] },
+    { "statusId": 1, "updateOnDuplicateColumnId": 110, "columnsData": [{ "columnId": 110, "value": "ORDER-1002" }, { "columnId": 112, "value": 7 }] }
+  ]
+}
+```
+
+- Every row gets its own result in `data.rows` (same order, `index` from 0): `status`, `errorCode`, `statusInfo`, `rowId`, `updatedColumns`. A failed row does not stop the others, and the request itself answers `status: "ok"` whenever the rows were processed — so always check each row, and re-send only the rows marked `error` once their cause is fixed.
+- The whole request is refused (and nothing is written) only for a broken body, more than 100 rows, an unknown table or a key that may not write into it.
+- Give every row an `updateOnDuplicateColumnId` keyed by your own record id. Then a request that timed out half way can simply be sent again: rows already written are updated, not duplicated. Without it, re-sending creates duplicates.
+- Two rows with the same upsert value in one request are written in order, the later one wins.
+- A request of 100 rows into a table that runs automations on new rows can take tens of seconds — set the client timeout accordingly, and keep one request in flight per table rather than many in parallel.
+- Public keys and login-flow keys cannot use it; files are attached with `insert-table-row`.
+
 ## POST /dynamic-tables/update-table-row
 
 ```json
@@ -156,6 +177,47 @@ Response `data`:
 
 `updatedColumns` lists, of the columns you sent (and the status), those whose stored value the call changed — a value sent unchanged is not listed, and a column the section recomputes on its own is never listed. Both values are the stored ones, in the column's own type (string, number or null; dates and date-times in ISO 8601). A date-time is stored to the second; one sent without seconds is stored with `:00`.
 
+## POST /dynamic-tables/update-rows-by-filter
+
+Use it when the same change goes to many rows — every order of a status gets a value, a column is copied into another, empty cells get a default. Each changed column gets a fixed `value` (`null` empties it) or `fromColumnId` (the value of another column of the same row), optionally `onlyEmpty`; `statusId` moves the rows. A value that differs per row is `update-table-row`'s. It never deletes.
+
+```json
+{
+  "tableId": 25,
+  "filter": { "status": 15 },
+  "changes": [
+    { "columnId": 123, "value": "Shipped" },
+    { "columnId": 125, "fromColumnId": 124, "onlyEmpty": true }
+  ],
+  "expectedRows": 1200
+}
+```
+
+- `expectedRows` is required to start: how many rows the update is to change, agreed with whoever asked for it. When the filter selects another number, nothing is written and the answer is `ROW_COUNT_MISMATCH` with the right number in `data.rowCount` — show it, and call again with it once confirmed.
+- Each call works about 20 seconds. While `data.done` is `false`, call again with only `{ "operationId": "…" }` from the previous answer, until it is `true`. Nothing runs between the calls: an update you stop calling stays half done. An `operationId` lasts an hour from its last call, only for the key that started it.
+- Set the client timeout well above 20 seconds and send the parts one after another — a second call while one runs is `OPERATION_RUNNING`.
+- The update keeps the rows the filter selected at the start; rows added later are not changed, and a row the filter no longer selects at its turn is skipped (`skippedRows`). Every row is written as by `update-table-row`; a refused row is counted in `failures` with its reason, the rest go on.
+- At most 50 000 rows and 20 changed columns. Public keys and login-flow keys cannot use it.
+
+A method for the backend client of `references/client-code.md`:
+
+```typescript
+async updateRowsByFilter(body: object): Promise<{ updatedRows: number; failedRows: number; skippedRows: number }> {
+  let request: object = body;
+  for (;;) {
+    const res = await fetch(`${this.baseUrl}/dynamic-tables/update-rows-by-filter`, {
+      method: "POST",
+      headers: this.headers,
+      body: JSON.stringify(request),
+    });
+    const json: FgApiResponse<{ operationId: string | null; done: boolean; updatedRows: number; failedRows: number; skippedRows: number }> = await res.json();
+    if (json.status !== "ok") throw new Error(json.statusInfo ?? "API error");
+    if (json.data!.done) return json.data!;
+    request = { operationId: json.data!.operationId };
+  }
+}
+```
+
 ## POST /dynamic-tables/get-table-rows
 
 ```json
@@ -183,14 +245,17 @@ Response `data`:
 
 - `parameters.limit` — records per page (default 100).
 - `parameters.page` — page number (default 1).
-- `parameters.order` — `"ASC"` or `"DESC"` (default `"DESC"`).
+- `parameters.order` — `"ASC"` or `"DESC"` (default `"DESC"`); with `orderBy`, the direction of that column's values.
+- `parameters.orderBy` — optional column ID to order the records by its value; records with the same value follow their ID in the same direction, so pages never overlap. Empty cells come first with `ASC`. Takes a text, number, ID, date, date-and-time, time-added, status-change-time or selection column (by the option's name); a user, "who added", link, long-text or image column, or one the key cannot read, is refused with `INVALID_PARAMETER`.
 - `parameters.showFiles` — if true, returns base64 file content in `base64file`; if false, `base64file` is null. `publicUrl` is always returned when available, regardless of this setting. Either way the `files` list is only populated when the key has **file read** enabled on that table (see "Files on a record" in `access-model.md`); otherwise it is empty and `showFiles` has no effect.
 - `parameters.returnColumns` — optional array of column IDs. If set, each row's `columns` map contains only these columns; if omitted, all columns the key can see are returned. Inaccessible / unknown IDs are ignored.
 - `filter` — optional; all conditions combined with AND. Keys in `columnsValues` are column IDs as strings (surrounding spaces are ignored; a key made of anything else than digits is refused); a value matches that exact value — text for a text column, the option's name or ID for a selection column, a number for a number, user or link column (a number given to a text column is compared as a number and matches the wrong rows), a date `YYYY-MM-DD` for a date column, and for a date-and-time column a date (the whole day) or `YYYY-MM-DD HH:MM:SS` (the form a read returns, with `T` and a time zone, is accepted too) — any other value for a date column is refused with `INVALID_PARAMETER`, except an empty text and a zero date (`0000-00-00`), which are not checked as a date and are compared as sent — and a `null` value matches empty cells (IS NULL). `columnsNotNull` is a list of column IDs that must be non-empty (IS NOT NULL). A filter may use only columns the key can read — a column outside the key's read scope (or one the key's user may not see) is refused with an error naming it, never silently ignored. A column of a section this table links to (through a `from_other_table` column) filters through that link, and only linked records the key can read count: those in the statuses the key allows for that section, never deleted ones. Such a column is usable when it is the link's display value (the `valueDisplay` a read returns for that link) and the key reads the link column, or otherwise when the key may read the linked section — for a signed-in user only a shared section. `filter` must be an object; an empty list (`[]`) counts as no filter.
-- `filter.conditions` — conditions with an operator, for what an exact match cannot say: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between` (`[from, to]`, both included; on a number or a date `from` after `to` is refused, not answered with nothing), `in` / `notIn` (a list), `contains` (text), `empty`, `notEmpty` (no `value`). `neq` and `notIn` also match empty cells. On a date-and-time column a bare date `YYYY-MM-DD` means the whole day, so `between ["2026-09-01", "2026-09-30"]` includes the evening of the 30th. A selection takes option IDs (a number, or the same digits as text — the keys of `possibleValues` are strings) or option names; a value that is neither is refused, a user or who-added column user IDs, a link column row IDs, and these take only `eq`, `neq`, `in`, `notIn`, `empty`, `notEmpty`. The same read rule as for `columnsValues` applies, a column of a linked section included. An operator the column's type does not take is refused with `INVALID_PARAMETER` naming the ones it does.
+- `filter.conditions` — conditions with an operator, for what an exact match cannot say: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between` (`[from, to]`, both included; on a number or a date `from` after `to` is refused, not answered with nothing), `in` / `notIn` (a list; on a text column the whole text must equal a value), `contains` (a text, or a list of texts — a row matches when its text contains any of them; case and diacritics are ignored, so `dvorak` finds `Dvořák`), `empty`, `notEmpty` (no `value`). `neq` and `notIn` also match empty cells. A list of values to find (`in`, or `contains` with a list) is answered with `parameters.unmatchedValues` — per such condition (`columnId`, `operator`, `values`), the values no matching row contains, across all pages; use it instead of comparing the returned rows with your list. On a date-and-time column a bare date `YYYY-MM-DD` means the whole day, so `between ["2026-09-01", "2026-09-30"]` includes the evening of the 30th. A selection takes option IDs (a number, or the same digits as text — the keys of `possibleValues` are strings) or option names; a value that is neither is refused, a user or who-added column user IDs, a link column row IDs, and these take only `eq`, `neq`, `in`, `notIn`, `empty`, `notEmpty`. The same read rule as for `columnsValues` applies, a column of a linked section included. An operator the column's type does not take is refused with `INVALID_PARAMETER` naming the ones it does.
+- `linkedFrom` / `notLinkedFrom` — the other direction of a link, for questions like "customers without an order this year" or "shipments with an open complaint": the row has / has no record in another table that points to it. `columnId` is that table's link column to this one (`linkedFrom` of this table in `get-active-tables` lists them), no `value`; optional `conditions` (on that table's own columns, the operators above) and `status` (its status IDs) narrow which records count — `{ "columnId": 7458, "operator": "notLinkedFrom", "conditions": [{ "columnId": 7460, "operator": "gte", "value": "2026-01-01" }] }`. Only records in the statuses the key reads there count, never deleted ones. The key must be able to read that table as a whole (a signed-in user only a shared table) and every column used; anything else is refused with an error naming the column.
 - **Totals, counts, averages or a chart:** use `aggregate-table-rows` below, not a loop over the pages adding rows up in your code.
 - For login-flow keys: only the user's own rows are returned regardless of filter; the password column on the user table is stripped. A shared section returns all its rows in the allowed statuses to every signed-in user.
 - For all keys with a scope-restricted backing key: only allowed columns appear in each row, and `files` is empty unless file read is enabled on the table.
+- In a section that restricts who sees which file categories, `files` lists only files of the categories the key's user may open in the app — for every key, full access included.
 
 Response `data`:
 ```json
@@ -310,6 +375,6 @@ Response for a `message` action carries `message` (or a per-row `results` list, 
 
 **Partial failure (per-row actions only):** an action processing rows one by one may fail on some rows and succeed on others. The response then has `status: "error"` (HTTP 200) with `errorCode: "ACTION_PARTIALLY_FAILED"` — or `"ACTION_FAILED"` when every row failed — and, as the one exception to the envelope rule, `data` stays populated: `data.processedRowIds` lists the rows that ran (executed rows are never rolled back), `data.results` their results and `data.errors` the failures as `{ "rowId": …, "error": "…" }` with a human-readable reason per row. After a partial failure, re-send only the rows missing from `processedRowIds` — never the whole batch. A `file` action never fails partially: it either returns the complete file covering all requested rows or fails as a whole (plain `ACTION_FAILED` with `data: null`), so a partial-failure response never carries `contentBase64`.
 
-**Scope refusals** answer HTTP 403 with a machine-readable `errorCode`: `ACTION_NOT_ALLOWED` (the action is not granted to your key), `TABLE_NOT_ALLOWED` (no read access to the action's table, or the table cannot be used with this key type), `ROW_STATUS_NOT_ALLOWED` (a row's current status is outside the key's table-level or per-action status list), `ROW_NOT_ALLOWED` (a row does not belong to the logged-in user).
+**Scope refusals** answer HTTP 403 with a machine-readable `errorCode`: `ACTION_NOT_ALLOWED` (the action is not granted to your key, or the section allows it only to selected users and roles and the user your key belongs to is not among them), `TABLE_NOT_ALLOWED` (no read access to the action's table, or the table cannot be used with this key type), `ROW_STATUS_NOT_ALLOWED` (a row's current status is outside the key's table-level or per-action status list), `ROW_NOT_ALLOWED` (a row does not belong to the logged-in user).
 
-**Which keys (run-action):** available to backend keys and login-flow keys (a login-flow key only on the logged-in user's own rows, never in a shared section). A **public key gets 403** — actions are never executable with an anonymous credential. A non-full-access key needs read access to the action's table and the action explicitly granted in **Settings → API → key detail → the allowed table's detail → Allowed actions**; a full-access key may run every API-enabled action. Only action types enabled for API execution by FROGGATE can be called at all — if an action the user needs is missing from `get-active-tables` `actions` even though it is granted, its type is not API-enabled; there is no way to enable it from the integrator side.
+**Which keys (run-action):** available to backend keys and login-flow keys (a login-flow key only on the logged-in user's own rows, never in a shared section). A **public key gets 403** — actions are never executable with an anonymous credential. A non-full-access key needs read access to the action's table and the action explicitly granted in **Settings → API → key detail → the allowed table's detail → Allowed actions**; a full-access key may run every API-enabled action. An action the section restricts to selected users and roles runs only when the user the key belongs to (for an integration, its API user) is among them — for a full-access key too; such an action is then missing from `actions`, and the user adds that user to the action's selection in the section settings. Only action types enabled for API execution by FROGGATE can be called at all — if an action the user needs is missing from `get-active-tables` `actions` even though it is granted, either its type is not API-enabled (there is no way to enable it from the integrator side) or the section restricts it to selected users and roles without the user the key belongs to (see above).
