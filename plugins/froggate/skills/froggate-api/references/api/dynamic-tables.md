@@ -98,7 +98,10 @@ Add new row to selected table.
     - variant 2: number — Example: `42.5`.
     - variant 3: integer — Example: `7`.
     - variant 4: null
-- `updateOnDuplicateColumnId` (integer) — In this parameter you can set one of the columnId from columnsData. If it is set and columnId value is found in table, all other columns are updated. If it is not found, the new row is inserted. This is useful if you don't want to have duplicate data in this table column, but want the other table columns to be updated. The id must be a column of the table given in tableId, otherwise the request is rejected. When the column is missing from columnsData or its value is empty, the parameter is ignored and a new row is inserted — an empty value never matches an existing row. Example: `110`.
+- `updateOnDuplicateColumnId` (one of the variants below) — A column from columnsData, or a list of them, identifying an existing row. When a row of the table holds the same values in all of them, that row is updated with the other columns (or left as it is, see onDuplicate) instead of inserting a new one; when none does, a new row is inserted. Use a list when no single column tells the records apart, e.g. a date, a customer and a product together. A dropdown column is matched by the option id sent, a link by the linked row id. Every id must be a column of the table given in tableId, otherwise the request is rejected. When a listed column is missing from columnsData or its value is empty, the parameter is ignored and a new row is inserted — an empty value never matches an existing row.
+  - variant 1: integer — Example: `110`.
+  - variant 2: array of integer — Min items `1`.
+- `onDuplicate` (string) — What happens to the row updateOnDuplicateColumnId finds: `update` writes the columns sent into it; `skip` leaves it as it is — nothing is written and no file is attached — and the answer returns its rowId with `duplicate: "skipped"`. Use `skip` to insert each record only once when the same data may be sent again. When onDuplicate is left out, the row found is updated. Send it only together with updateOnDuplicateColumnId; without it the request is rejected. One of: `update`, `skip`.
 - `files` (array of object)
   - `fileName` (string) — Example: `test.jpg`.
   - `base64file` (string, format byte) — Example: `JVBERi0xLjQKJdPr6eEKMSAwIG9iago8PC9UaXRsZSAodGVzdCkKL1Byb2R1…`.
@@ -120,6 +123,7 @@ Content type `application/json`:
     - `fileName` (string) — Example: `test.jpg`.
     - `fileId` (integer) — Unique file ID Example: `10`.
     - `fileCategoryId` (integer, nullable) — File category the file is filed under after the call; null when it has none. Re-sending a file that is already attached to the record returns that file, so this reports its resulting category rather than what was requested. Example: `4`.
+  - `duplicate` (string) — Present only when updateOnDuplicateColumnId found an existing row: `updated` — the columns sent were written into it; `skipped` — it was left as it is (onDuplicate `skip`), rowId is that row and nothing was written. Absent when a new row was inserted. One of: `updated`, `skipped`.
   - `updatedColumns` (object) — Empty unless updateOnDuplicateColumnId matched a row and changed it: then, of the columns sent (and the status), those whose stored value the call changed. A column sent with the value it already holds is not listed; a column the section recomputes on its own is never listed. Both values are the stored ones, in the column's own type (string, number or null) — date and date-time values in ISO 8601 (e.g. 2026-09-30T17:00:09+02:00).
     - `123` (object) — ID of affected column
       - `originalValue` (any) — Stored value before update — a string, number or null, by the column's type Example: `123`.
@@ -145,7 +149,7 @@ Writes up to 100 rows of one table in one request — for imports and synchronis
 
 The request is refused as a whole only when nothing can be written: a missing or malformed `tableId` or `rows`, no rows or more than 100, a table that does not exist, or a key that may not write into it. Then no row is written.
 
-**Retrying safely.** When the request fails without an answer (a timeout, a lost connection), some rows may already be written. Give every row an `updateOnDuplicateColumnId` with a value unique to the record, and sending the same rows again updates them instead of adding duplicates. A row answered with `INTERNAL_SERVER_ERROR` may or may not have been written; re-send it the same way.
+**Retrying safely.** When the request fails without an answer (a timeout, a lost connection), some rows may already be written. Give every row an `updateOnDuplicateColumnId` naming a column (or a list of columns) whose values are unique to the record, and sending the same rows again updates them instead of adding duplicates. A row answered with `INTERNAL_SERVER_ERROR` may or may not have been written; re-send it the same way.
 
 Rows are written one after another, each running the same automations as `insert-table-row`, so a request of 100 rows into a table with many of them can take tens of seconds; allow for that in the client's timeout. Not available for public keys and login-flow keys (per-user frontend integrations), which write one row per request with `insert-table-row`.
 
@@ -161,7 +165,10 @@ Rows are written one after another, each running the same automations as `insert
       - variant 2: number — Example: `42.5`.
       - variant 3: integer — Example: `7`.
       - variant 4: null
-  - `updateOnDuplicateColumnId` (integer) — As in `insert-table-row`: when a row of the table already holds this column's value, that row is updated instead of inserting a new one. Rows are written one after another, so two rows of one request with the same value end as one record carrying the later row's values. Example: `110`.
+  - `updateOnDuplicateColumnId` (one of the variants below) — As in `insert-table-row`: when a row of the table already holds the values of this column (or of all the listed columns), that row is updated instead of inserting a new one. Rows are written one after another, so two rows of one request with the same values end as one record carrying the later row's values (the first row's with onDuplicate `skip`).
+    - variant 1: integer — Example: `110`.
+    - variant 2: array of integer — Min items `1`.
+  - `onDuplicate` (string) — As in `insert-table-row`: `skip` leaves the row updateOnDuplicateColumnId finds as it is and writes nothing; with it, two rows of one request with the same values end as one record carrying the first row's values. One of: `update`, `skip`.
 
 ### Responses
 
@@ -174,14 +181,16 @@ Content type `application/json`:
 - `errorCode` (string, nullable) — Only when the whole request is refused: `MISSING_PARAMETER` — `tableId` or `rows` is missing; `INVALID_PARAMETER` — `tableId` is not an integer, or `rows` is not an array, is empty or has more than 100 rows; `NOT_FOUND` — the table does not exist. No row is written in any of these cases. Example: `null`.
 - `data` (object, nullable)
   - `batchId` (string) — Identifies this request. Each row is listed in Settings → API → Log as a record of its own, and this value finds all of them there; quote it when reporting a problem. Example: `3f9c2a71d04be855`.
-  - `okCount` (integer) — Rows written. Example: `1`.
+  - `okCount` (integer) — Rows without an error: written, or left as they were by onDuplicate `skip` (counted in `skippedCount`). Example: `1`.
+  - `skippedCount` (integer) — Of the `okCount` rows, those onDuplicate `skip` left as they were; nothing was written into them. The rows written are `okCount - skippedCount`. When it is not 0, `statusInfo` names them too, e.g. "Rows processed: 1 written, 1 left as they were, 0 failed". Example: `0`.
   - `errorCount` (integer) — Rows refused or failed. Example: `1`.
   - `rows` (array of object) — One result per row, in the order of the request's `rows`.
     - `index` (integer) — Position of the row in the request's `rows`, counted from 0. Example: `0`.
     - `status` (string) — One of: `ok`, `error`.
-    - `statusInfo` (string) — On success "Row inserted" (also when an upsert updated an existing row); on error the reason, naming the column or value it concerns. Example: `Row inserted`.
-    - `errorCode` (string, nullable) — On error: `NOT_FOUND` — the status, a column or `updateOnDuplicateColumnId` does not exist in this table; `MISSING_PARAMETER` — the row lacks `statusId`, `columnsData` or a column's `columnId` / `value`; `INVALID_PARAMETER` — a value of the wrong type, a selection option, linked row or user that does not exist, a column that cannot be written, a row that is not an object, carries a `tableId` other than the request's integer `tableId`, or carries `files`; `BAD_REQUEST` — the row is outside the key's scope (a column or status the key may not write, a status change it may not make), which `insert-table-row` answers with HTTP 403; `INTERNAL_SERVER_ERROR` — a failure on our side, `statusInfo` carries a reference to quote. Example: `null`.
-    - `rowId` (integer, nullable) — ID of the row written — a new one, or the existing row an upsert updated. `null` on error. Example: `123`.
+    - `statusInfo` (string) — On success "Row inserted" (also when an upsert updated an existing row), or that nothing was written when onDuplicate `skip` left an existing row; on error the reason, naming the column or value it concerns. Example: `Row inserted`.
+    - `errorCode` (string, nullable) — On error: `NOT_FOUND` — the status, a column or `updateOnDuplicateColumnId` does not exist in this table; `MISSING_PARAMETER` — the row lacks `statusId`, `columnsData` or a column's `columnId` / `value`; `INVALID_PARAMETER` — a value of the wrong type, a selection option, linked row or user that does not exist, a column that cannot be written, an `updateOnDuplicateColumnId` that is neither a column id nor a list of them, an `onDuplicate` other than `update` or `skip`, `onDuplicate` without `updateOnDuplicateColumnId`, a row that is not an object, carries a `tableId` other than the request's integer `tableId`, or carries `files`; `BAD_REQUEST` — the row is outside the key's scope (a column or status the key may not write, a status change it may not make), which `insert-table-row` answers with HTTP 403; `INTERNAL_SERVER_ERROR` — a failure on our side, `statusInfo` carries a reference to quote. Example: `null`.
+    - `rowId` (integer, nullable) — ID of the row written — a new one, or the existing row an upsert updated or left as it is. `null` on error. Example: `123`.
+    - `duplicate` (string) — As in `insert-table-row`: present only when `updateOnDuplicateColumnId` found an existing row — `updated`, or `skipped` when onDuplicate `skip` left it as it is. One of: `updated`, `skipped`.
     - `updatedColumns` (object, nullable) — As in `insert-table-row`: empty unless `updateOnDuplicateColumnId` matched a row and changed it; then, of the columns sent (and the status), those whose stored value the row changed, each with `originalValue` and `newValue`. `null` on error.
 
 #### 400 — Error response
@@ -281,7 +290,9 @@ Changes every row of a table that a filter selects, by one rule: each changed co
 
 - `tableId` (integer, format int64) — Example: `25`.
 - `filter` (object) — The same filter as in `get-table-rows` (`status`, `id`, `columnsValues`, `columnsNotNull`, `conditions`) — the update changes exactly the rows `get-table-rows` would return with it.
-  - `status` (integer) — ID of status Example: `15`.
+  - `status` (one of the variants below) — ID of a status, or a list of status IDs, as in `get-table-rows`. Example: `15`.
+    - variant 1: integer
+    - variant 2: array of integer
   - `columnsValues` (object) — Exact match on column values, as in `get-table-rows`.
   - `columnsNotNull` (array of integer) — Column IDs that must be non-empty.
   - `conditions` (array of object) — Max items `50`.
@@ -361,7 +372,9 @@ Get data of selected table rows
   - `showFiles` (boolean) — If true, the base64 content of every file attached to a row is sent in the response. Otherwise only the file metadata is sent. Either way the files list is returned only when the API key is allowed to read files on this table. Default: `false`. Example: `true`.
   - `returnColumns` (array of integer) — If set, each returned row's columns map contains only these column IDs. If omitted, every column the key can see is returned. Column IDs that are inaccessible or do not exist on the table are ignored.
 - `filter` (object) — If this parameters is set, records are filtered by selected filters. All filters are applied. If you want to filter for example just by status - add only status parameter. Only columns the API key can read may be used in columnsValues, columnsNotNull and conditions; any other column is refused with an error naming it. A column of a linked section is usable when it is the display value (valueDisplay) of a link column the key reads, or when the key may read that section (for a signed-in user only a shared section). A column you can see in get-active-tables that belongs to a section this table does not link to is refused with INVALID_PARAMETER — when that section links to this one (`linkedFrom` in get-active-tables), put the condition inside a `linkedFrom` / `notLinkedFrom` condition on its link column. An empty list ([]) counts as no filter.
-  - `status` (integer) — ID of status Example: `15`.
+  - `status` (one of the variants below) — ID of a status, or a list of status IDs (rows in any of them). An empty list matches no row; an item that is not a whole number is refused with `INVALID_PARAMETER`. Example: `15`.
+    - variant 1: integer
+    - variant 2: array of integer
   - `id` (integer) — ID of row Example: `26`.
   - `columnsValues` (object) — If this parameters is set, rows are filtered by an exact match on column values. Each key is a column ID (surrounding spaces are ignored; a key made of anything else than digits is refused). A value matches rows where the column equals it: give a text column text, a selection column the option's name or ID, a number, user or link column a number (a boolean counts as 1 or 0) — a number given to a text column is compared as a number and matches the wrong rows; a date column a date YYYY-MM-DD, a date-and-time column a date (the whole day) or a date and time YYYY-MM-DD HH:MM:SS (the form a read returns, with T and a time zone, is accepted too) — any other value there is refused with INVALID_PARAMETER, except an empty text and a zero date (0000-00-00), which are not checked as a date and are compared as sent. A null value matches rows where the column is empty (IS NULL). All conditions are combined with AND.
     - `123` (string|number|boolean|null) — '123' is just example - it is ID of column. The row's value in this column must equal the given value, or be empty when the value is null. If this table is connected to another table, you can also use the column ID from the target table; only connected rows the API key can read count (rows in the statuses the key allows for that table, never deleted rows). Example: `test`.
@@ -465,7 +478,9 @@ Computes figures over the rows of a table on the server — per column the sum, 
   - `direction` (string) — One of: `ASC`, `DESC`. Default: `DESC`.
 - `limit` (integer) — How many groups to return. `groupCount` and `truncated` in the response say whether there are more; the totals always cover all groups. Minimum `1`, maximum `1000`. Default: `100`.
 - `filter` (object) — The same filter as in `get-table-rows` (`status`, `id`, `columnsValues`, `columnsNotNull`, `conditions`) — the figures are computed over exactly the rows `get-table-rows` would return with it.
-  - `status` (integer) — ID of status Example: `15`.
+  - `status` (one of the variants below) — ID of a status, or a list of status IDs, as in `get-table-rows`. Example: `15`.
+    - variant 1: integer
+    - variant 2: array of integer
   - `columnsValues` (object) — Exact match on column values, as in `get-table-rows`.
   - `columnsNotNull` (array of integer) — Column IDs that must be non-empty.
   - `conditions` (array of object) — Max items `50`.

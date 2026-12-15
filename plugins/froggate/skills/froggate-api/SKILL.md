@@ -2,7 +2,7 @@
 name: froggate-api
 description: "Guide to building apps and websites on FROGGATE and integrating with its API. Use when the user wants to build something on FROGGATE or connect something to it, or asks what can be built — server-side backend integration, public-facing presentation website, per-user frontend app with login and registration, a shared-record link (access token), an app that runs inside a FROGGATE section, publishing a web app into FROGGATE with content from sections, automation and webhooks, or a program that reads and posts messages in the company chat. Covers the building blocks and how to set each up in FROGGATE, all API key types (backend, fgs_public_, fgs_login_ incl. the per-record access-token mode, the in-section temporary key), and connecting the FROGGATE MCP server, which building on FROGGATE also needs."
 metadata:
-  version: "40"
+  version: "41"
 ---
 
 # FROGGATE API — Agent Skill

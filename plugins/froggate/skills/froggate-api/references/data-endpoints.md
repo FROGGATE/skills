@@ -105,7 +105,8 @@ A column that takes its value from a linked record and is set to let users edit 
 
 - `statusId` is required; use the status ID from `get-active-tables`.
 - `value`'s JSON type depends on the column's `valueFormat` (see the table in `get-active-tables` above): string for text/date/datetime, JSON number for float, JSON integer for selection/link/user. Sending a JSON string for a number column is rejected with "Value of column ID … must be float or int".
-- `updateOnDuplicateColumnId` makes it an upsert — if a row already has this column value, that row is updated instead of inserting a new one. The column whose ID is referenced here must also be present in `columnsData`. Because an upsert reaches into an existing row, it is refused (403) for public keys and per-user login-flow keys (see "Public website" in `access-model.md`); use a backend or full-access key for upserts.
+- `updateOnDuplicateColumnId` makes it an upsert — if a row already has this column value, that row is updated instead of inserting a new one. The column whose ID is referenced here must also be present in `columnsData`. When no single column tells the records apart, give a list (`[113, 111, 110]` — a date, a link and a text together): a row matches when it holds the same values in all of them. Because an upsert reaches into an existing row, it is refused (403) for public keys and per-user login-flow keys (see "Public website" in `access-model.md`); use a backend or full-access key for upserts.
+- `onDuplicate: "skip"` leaves a matching row as it is and writes nothing, no file either — use it to insert each record only once when the same data may come again. Left out, or set to `"update"`, it writes the columns sent into the matching row. Send `onDuplicate` only together with `updateOnDuplicateColumnId`; without it the request is rejected (`INVALID_PARAMETER`).
 - `files` is optional; base64-encoded file content. `fileCategoryId` is optional too and files the attachment into one of the section's file categories; omit it to leave the file uncategorised.
 - For login-flow keys: the table's user-link column (the `from_other_table` column pointing to the user table) is auto-filled with the logged-in user's row id; any value the client sends for that column is ignored. A shared section is read-only, so inserting into it is refused.
 
@@ -118,7 +119,7 @@ Response `data`:
 }
 ```
 
-`updatedColumns` stays empty (`{}`) unless an upsert matched a row and changed it.
+`updatedColumns` stays empty (`{}`) unless an upsert matched a row and changed it. `duplicate` is there only when the upsert found an existing row: `"updated"`, or `"skipped"` when `onDuplicate: "skip"` left it (then `rowId` is that row).
 
 ## POST /dynamic-tables/insert-table-rows
 
@@ -134,10 +135,11 @@ Use it when the integration writes many records of one table at once — an impo
 }
 ```
 
-- Every row gets its own result in `data.rows` (same order, `index` from 0): `status`, `errorCode`, `statusInfo`, `rowId`, `updatedColumns`. A failed row does not stop the others, and the request itself answers `status: "ok"` whenever the rows were processed — so always check each row, and re-send only the rows marked `error` once their cause is fixed.
+- Every row gets its own result in `data.rows` (same order, `index` from 0): `status`, `errorCode`, `statusInfo`, `rowId`, `updatedColumns` and, when the upsert found a row, `duplicate`. A failed row does not stop the others, and the request itself answers `status: "ok"` whenever the rows were processed — so always check each row, and re-send only the rows marked `error` once their cause is fixed.
 - The whole request is refused (and nothing is written) only for a broken body, more than 100 rows, an unknown table or a key that may not write into it.
 - Give every row an `updateOnDuplicateColumnId` keyed by your own record id. Then a request that timed out half way can simply be sent again: rows already written are updated, not duplicated. Without it, re-sending creates duplicates.
-- Two rows with the same upsert value in one request are written in order, the later one wins.
+- Two rows with the same upsert value in one request are written in order: the later one wins, with `onDuplicate: "skip"` the first one.
+- `data.okCount` counts the rows without an error; `data.skippedCount` says how many of them `onDuplicate: "skip"` left as they were, so the rows actually written are `okCount - skippedCount`.
 - A request of 100 rows into a table that runs automations on new rows can take tens of seconds — set the client timeout accordingly, and keep one request in flight per table rather than many in parallel.
 - Public keys and login-flow keys cannot use it; files are attached with `insert-table-row`.
 

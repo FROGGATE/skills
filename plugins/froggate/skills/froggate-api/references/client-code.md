@@ -19,7 +19,7 @@ interface FgFileUpdate { fileId: number; fileCategoryId: number | null; }
 type FgFilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "between" | "in" | "notIn" | "contains" | "empty" | "notEmpty";
 interface FgFilterCondition { columnId: number; operator: FgFilterOperator; value?: string | number | (string | number)[]; }
 interface FgFilter {
-  status?: number;
+  status?: number | number[];
   id?: number;
   columnsValues?: Record<string, string | number | null>;
   columnsNotNull?: number[];
@@ -200,8 +200,12 @@ class FroggateBackendApi {
     tableId: number,
     statusId: number,
     columnsData: FgColumnData[],
-    options?: { updateOnDuplicateColumnId?: number; files?: FgFile[] },
-  ): Promise<{ rowId: number }> {
+    options?: {
+      updateOnDuplicateColumnId?: number | number[];
+      onDuplicate?: "update" | "skip";
+      files?: FgFile[];
+    },
+  ): Promise<{ rowId: number; duplicate?: "updated" | "skipped" }> {
     const res = await fetch(`${this.baseUrl}/dynamic-tables/insert-table-row`, {
       method: "POST",
       headers: this.headers,
@@ -212,12 +216,13 @@ class FroggateBackendApi {
         ...(options?.updateOnDuplicateColumnId !== undefined && {
           updateOnDuplicateColumnId: options.updateOnDuplicateColumnId,
         }),
+        ...(options?.onDuplicate && { onDuplicate: options.onDuplicate }),
         ...(options?.files && { files: options.files }),
       }),
     });
-    const json: FgApiResponse<{ rowId: number }> = await res.json();
+    const json: FgApiResponse<{ rowId: number; duplicate?: "updated" | "skipped" }> = await res.json();
     if (json.status !== "ok") throw new Error(json.statusInfo ?? "API error");
-    return { rowId: json.data!.rowId };
+    return { rowId: json.data!.rowId, duplicate: json.data!.duplicate };
   }
 
   async updateRow(
@@ -605,4 +610,11 @@ await api.insertRow(25, 1, [
   { columnId: 110, value: payload.name },
   { columnId: 111, value: payload.email },
 ], { updateOnDuplicateColumnId: 111 });
+
+// Insert each order line once: a line is the same when the order and the product match; one already there stays as it is.
+const { duplicate } = await api.insertRow(26, 1, [
+  { columnId: 120, value: payload.orderRowId },
+  { columnId: 121, value: payload.productCode },
+  { columnId: 122, value: payload.quantity },
+], { updateOnDuplicateColumnId: [120, 121], onDuplicate: "skip" });
 ```
