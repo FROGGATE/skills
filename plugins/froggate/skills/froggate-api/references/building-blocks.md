@@ -331,8 +331,9 @@ Variants:
 - **A backend integration** (a server, a scheduled job) with a key of an **API user** — a service
   account that keeps working whoever leaves the company and shows as the author in the change
   history; its key must be linked to an application (Settings → API, the *Application* column).
-  Upsert by a unique column (`updateOnDuplicateColumnId`) keeps a repeated sync from creating
-  duplicates. To learn about changes made in FROGGATE, point a *Send webhook* action at your server,
+  Upsert by a unique column, or by a list of columns unique together (`updateOnDuplicateColumnId`),
+  keeps a repeated sync from creating duplicates; with `onDuplicate: "skip"` a record already there is
+  left as it is. To learn about changes made in FROGGATE, point a *Send webhook* action at your server,
   or read with `get-table-rows`.
 
 The app must handle: the backend key is a secret — it stays on the server.
