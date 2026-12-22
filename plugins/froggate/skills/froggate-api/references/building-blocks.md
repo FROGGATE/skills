@@ -287,8 +287,10 @@ Set up:
   independent of the columns.
 - Photos for a website need a permanent public link — see *Web content filled in at publish time*.
 
-The app must handle: show images by `publicUrl`, never by downloading their content through the API;
-upload as base64 in the insert or update call, the type by `fileCategoryId`.
+The app must handle: show images that may be public by `publicUrl`, private ones by loading them from
+the `temporaryDownloadUrl` of a fresh read; let the user or your server download a file by the same
+link, read again at the moment of the click because it dies after an hour, never stored; upload as
+base64 in the insert or update call, the type by `fileCategoryId`.
 
 Details: `references/access-model.md` (Files on a record), `references/data-endpoints.md`.
 
