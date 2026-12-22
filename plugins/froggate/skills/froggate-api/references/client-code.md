@@ -16,8 +16,8 @@ interface FgColumnData { columnId: number; value: string | number | null; }
 interface FgFile { fileName: string; base64file: string; note?: string; fileCategoryId?: number | null; }
 interface FgFileUpdate { fileId: number; fileCategoryId: number | null; }
 
-type FgFilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "between" | "in" | "notIn" | "contains" | "empty" | "notEmpty";
-interface FgFilterCondition { columnId: number; operator: FgFilterOperator; value?: string | number | (string | number)[]; }
+type FgFilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "between" | "in" | "notIn" | "contains" | "notContains" | "empty" | "notEmpty";
+interface FgFilterCondition { columnId?: number; columnIds?: number[]; operator: FgFilterOperator; value?: string | number | (string | number | null)[]; valueColumnId?: number; wholeWord?: boolean; }
 interface FgFilter {
   status?: number | number[];
   id?: number;
@@ -95,7 +95,9 @@ interface FgRow {
     fileId: number;
     type: string;
     fileCategory: { id: number; name: string } | null;
-    base64file: string | null;
+    // The file with a plain GET or fetch, without the Authorization header; dead 60 minutes after this read, so take it
+    // from a fresh read and never store it.
+    temporaryDownloadUrl: string;
     publicUrl: string | null;
   }>;
 }
@@ -152,7 +154,6 @@ class FroggateBackendApi {
     limit?: number;
     page?: number;
     order?: "ASC" | "DESC";
-    showFiles?: boolean;
     returnColumns?: number[];
     filter?: FgFilter;
   }): Promise<{ pages: number; rows: FgRow[] }> {
@@ -165,7 +166,6 @@ class FroggateBackendApi {
           limit: options?.limit ?? 100,
           page: options?.page ?? 1,
           order: options?.order ?? "DESC",
-          showFiles: options?.showFiles ?? false,
           ...(options?.returnColumns && { returnColumns: options.returnColumns }),
         },
         ...(options?.filter && { filter: options.filter }),
@@ -305,7 +305,6 @@ class FroggatePublicApi {
           limit: options?.limit ?? 100,
           page: options?.page ?? 1,
           order: options?.order ?? "DESC",
-          showFiles: false,
           ...(options?.returnColumns && { returnColumns: options.returnColumns }),
         },
         ...(options?.filter && { filter: options.filter }),
@@ -457,7 +456,6 @@ class FroggateLoginApi {
         limit: options?.limit ?? 100,
         page: options?.page ?? 1,
         order: options?.order ?? "DESC",
-        showFiles: false,
         ...(options?.returnColumns && { returnColumns: options.returnColumns }),
       },
       ...(options?.filter && { filter: options.filter }),
