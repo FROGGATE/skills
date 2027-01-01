@@ -186,7 +186,7 @@ The attributes work anywhere in the document, including the head:
 mixes a value with fixed words is written by marking only the dynamic part:
 
 ```html
-<h1><span data-fg-text="page:61">Barbecue</span> — Fulgor Milano</h1>
+<h1><span data-fg-text="page:61">Garden bench</span> — Example Store</h1>
 ```
 
 **That is the normal way to compose, and it needs nothing extra.** The two attributes below
@@ -195,16 +195,16 @@ rendered as literal text instead of markup, and inside an attribute value, which
 to nest in.
 
 ```html
-<title data-fg-text="page:61" data-fg-text-suffix=" — Fulgor Milano">Barbecue — Fulgor Milano</title>
+<title data-fg-text="page:61" data-fg-text-suffix=" — Example Store">Garden bench — Example Store</title>
 
 <meta name="description" data-fg-attr-content="page:62"
-      data-fg-attr-content-prefix="Discover " data-fg-attr-content-suffix=" at Fulgor Milano"
-      content="Discover the barbecue at Fulgor Milano">
+      data-fg-attr-content-prefix="Discover " data-fg-attr-content-suffix=" at Example Store"
+      content="Discover the garden bench at Example Store">
 ```
 
 - **Write the fallback as the finished whole**, exactly as in those examples. An unresolved
   reference leaves the element's own content alone and the static text is never emitted by
-  itself, so a title cannot degrade into a lone `— Fulgor Milano`.
+  itself, so a title cannot degrade into a lone `— Example Store`.
 - **The static text is yours, so it belongs in the language of the file it sits in.** A
   multilingual site already has one template per language (see *Multilingual sites*), which
   is where the translated wording goes — FROGGATE never translates it for you.
