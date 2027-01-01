@@ -54,7 +54,7 @@ interface FgTableStatus {
   name: string;
   icon?: string;                 // Font Awesome 4 name without "fa-", shown in the tab; absent when not set
   tabHint?: string;              // the tab's hint text; absent when not set
-  tabView?: string;              // "table" | "kanban" | … — absent on a kanban column status
+  tabView?: string;              // "table" | "kanban" | … — absent on a status without a tab of its own
   kanbanParentStatusId?: number; // set when this status is a column of another status's board
   kanbanColumnName?: string;     // the label shown on the board column
 }
@@ -252,7 +252,7 @@ class FroggateBackendApi {
 }
 
 // Server-side env file (add to .gitignore before writing any code):
-// FROGGATE_COMPANY_ID=30916
+// FROGGATE_COMPANY_ID=<your company ID>
 // FROGGATE_API_KEY=<paste-your-key-locally>
 const api = new FroggateBackendApi(
   process.env.FROGGATE_COMPANY_ID!,
